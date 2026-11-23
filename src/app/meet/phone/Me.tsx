@@ -16,10 +16,11 @@ export type FixTarget = { date: string; in: string; out: string | null; branch: 
 
 const LETTER = ["M", "T", "W", "T", "F", "S", "S"];
 
-export function MeScreen({ me, onSettings, onFix, onNotes, onReport, onReports }: {
+export function MeScreen({ me, onSettings, onFix, onNotes, onReport, onReports, onOnTime }: {
   me: { person: { id: number; name: string; role: string }; branch: string };
-  onSettings: () => void; onFix: (t: FixTarget) => void; onNotes: () => void; onReport: () => void; onReports: () => void;
+  onSettings: () => void; onFix: (t: FixTarget) => void; onNotes: () => void; onReport: () => void; onReports: () => void; onOnTime: () => void;
 }) {
+  const onTime = useData<MyLateness>("/api/meet/lateness?me=1").data;
   const [period, setPeriod] = useState<"week" | "month">("week");
   const { data, error } = useData<Hours>("/api/meet/hours");
   const openReports = (useData<{ reports: MyReport[] }>("/api/meet/reports").data?.reports || []).filter((r) => r.status !== "closed").length;
@@ -90,6 +91,11 @@ export function MeScreen({ me, onSettings, onFix, onNotes, onReport, onReports }
         <button onClick={onNotes} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: 14, border: 0, borderRadius: 18, background: D.card, color: "#ffffff", fontFamily: "inherit", cursor: "pointer" }}><Icon name="auto_stories" size={22} /><span style={{ fontSize: 14, fontWeight: 500 }}>Meeting notes</span></button>
         <button onClick={onReport} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: 14, border: 0, borderRadius: 18, background: D.card, color: "#ffffff", fontFamily: "inherit", cursor: "pointer" }}><Icon name="report" size={22} style={{ color: D.peach }} /><span style={{ fontSize: 14, fontWeight: 500 }}>Report something</span></button>
       </div>
+      <button onClick={onOnTime} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, padding: "0 16px", border: 0, borderRadius: 18, background: D.card, color: "#ffffff", fontFamily: "inherit", fontSize: 14, fontWeight: 500, textAlign: "left", cursor: "pointer" }}>
+        <Icon name="alarm" size={22} style={{ color: D.amber }} /><span style={{ flex: 1 }}>On time</span>
+        {onTime && onTime.month.shifts > 0 && <span style={{ fontSize: 12, color: D.muted }}>{onTime.month.onTime} of {onTime.month.shifts} this month</span>}
+        <Icon name="chevron_right" size={20} style={{ color: D.faint }} />
+      </button>
       <button onClick={onReports} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, padding: "0 16px", border: 0, borderRadius: 18, background: D.card, color: "#ffffff", fontFamily: "inherit", fontSize: 14, fontWeight: 500, textAlign: "left", cursor: "pointer" }}>
         <Icon name="history" size={22} /><span style={{ flex: 1 }}>My reports</span>
         {openReports > 0 && <span style={{ fontSize: 12, padding: "3px 9px", borderRadius: 10, background: D.pill, color: D.peach }}>{openReports} open</span>}
@@ -412,6 +418,146 @@ export function MyReportsScreen({ onBack, onNew }: { onBack: () => void; onNew: 
       </ul>
       {data && <p style={{ margin: 0, fontSize: 12, color: D.faint, textAlign: "center" }}>Reports sent without your name can&rsquo;t be followed here.</p>}
       <button onClick={onNew} style={{ ...dashedBtn, flex: "none", height: 52, marginTop: "auto", width: "100%", justifyContent: "center" }}><Icon name="add" size={20} />Report something new</button>
+    </Screen>
+  );
+}
+
+/* ─── Lateness (designs 38 and Home): my record, and "Running late" before a shift ─── */
+
+type LateStatus = "on_time" | "late" | "excused" | "no_show" | "not_in_yet" | "upcoming";
+type MyLateShift = { date: string; start: string; end: string; branch: string; clockIn: string | null; minsLate: number; status: LateStatus; reason: string; excusedBy: string; runningLateMins: number | null };
+type MyLateness = { grace: number; month: { shifts: number; onTime: number }; streak: number; last20: LateStatus[]; lates: MyLateShift[]; today: MyLateShift | null };
+
+const londonMinutes = () => { const t = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)); };
+const minOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Home: from 3 hours before a shift until you clock in, tell your manager you're running late. */
+export function RunningLate() {
+  const { data, reload } = useData<MyLateness>("/api/meet/lateness?me=1");
+  const [open, setOpen] = useState(false);
+  const [mins, setMins] = useState(15);
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const s = data?.today;
+  if (!s || minOf(s.start) - londonMinutes() > 180) return null;
+  if (s.runningLateMins != null) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 18, background: "#2a1d0a", color: "#fde68a", fontSize: 14 }}>
+        <Icon name="alarm" size={20} fill style={{ color: D.amber }} />
+        <span style={{ flex: 1 }}>You told your manager you&rsquo;ll be about {s.runningLateMins} min late for {s.start}.</span>
+      </div>
+    );
+  }
+  async function tell() {
+    setBusy(true);
+    setErr("");
+    const r = await send("/api/meet/lateness", { action: "running_late", date: s!.date, start: s!.start, minutes: mins, reason: why });
+    setBusy(false);
+    if (!r.ok) return setErr(r.data.error || "Couldn't send that");
+    setOpen(false);
+    reload();
+  }
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 52, padding: "0 14px", border: 0, borderRadius: 18, background: s.status === "not_in_yet" ? "#2a1d0a" : D.card, color: "#ffffff", fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+        <Icon name="alarm" size={21} style={{ color: D.amber }} />
+        <span style={{ flex: 1, fontSize: 14 }}>{s.status === "not_in_yet" ? `Your shift started at ${s.start}` : `Your shift starts at ${s.start}`}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: D.amber }}>Running late?</span>
+      </button>
+    );
+  }
+  return (
+    <section aria-label="Running late" style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, borderRadius: 20, background: D.card }}>
+      <p style={{ margin: 0, fontSize: 15, fontWeight: 500 }}>How late will you be for {s.start}?</p>
+      <div role="radiogroup" aria-label="How late" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {[5, 10, 15, 30, 45, 60].map((m) => <Chip key={m} on={mins === m} onClick={() => setMins(m)} style={{ fontSize: 13 }}>{m} min</Chip>)}
+      </div>
+      <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: D.muted }}>Why? (optional)
+        <input value={why} onChange={(e) => setWhy(e.target.value)} maxLength={200} placeholder="Train delayed" style={{ height: 46, boxSizing: "border-box", padding: "0 14px", border: 0, borderRadius: 16, background: D.raised, color: "#ffffff", fontSize: 15, fontFamily: "inherit" }} />
+      </label>
+      {err && <p role="alert" style={{ margin: 0, fontSize: 13, color: D.red }}>{err}</p>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={() => setOpen(false)} style={{ height: 46, padding: "0 16px", border: 0, borderRadius: 23, background: D.raised, color: "#ffffff", fontSize: 14, fontFamily: "inherit" }}>Cancel</button>
+        <button onClick={tell} disabled={busy} style={{ ...bigWhite, flex: 1, height: 46 }}>{busy ? "Sending…" : "Tell my manager"}</button>
+      </div>
+      <p style={{ margin: 0, fontSize: 12, color: D.muted }}>If you&rsquo;re in within that time, it won&rsquo;t count as late.</p>
+    </section>
+  );
+}
+
+/** 38 · On time: my shifts against the rota this month. */
+export function OnTimeScreen({ onBack }: { onBack: () => void }) {
+  const { data, error, reload } = useData<MyLateness>("/api/meet/lateness?me=1");
+  const [editing, setEditing] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(l: MyLateShift) {
+    setBusy(true);
+    await send("/api/meet/lateness", { action: "reason", date: l.date, start: l.start, reason: text });
+    setBusy(false);
+    setEditing("");
+    reload();
+  }
+  const sq = (st: LateStatus) => ({ height: 18, borderRadius: 5, background: st === "on_time" ? "#16a34a" : st === "excused" ? "transparent" : st === "late" ? "#f59e0b" : "#c2410c", border: st === "excused" ? "2px solid #737373" : 0, boxSizing: "border-box" as const });
+  return (
+    <Screen gap={14}>
+      <Back onBack={onBack} title="On time" sub="Your clock-ins against the rota" />
+      {error && <p role="alert" style={{ margin: 0, color: D.red }}>{error}</p>}
+      {!data && !error && <p style={{ margin: 0, color: D.muted }}>Loading…</p>}
+      {data && (
+        <>
+          <section aria-labelledby="ot-h" style={{ borderRadius: 22, background: D.card, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <h2 id="ot-h" style={{ margin: 0, fontSize: 13, fontWeight: 500, color: D.muted }}>This month</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 32, fontWeight: 600, letterSpacing: "-0.03em" }}>{data.month.shifts ? `${data.month.onTime} of ${data.month.shifts}` : "No shifts yet"}</p>
+                {data.month.shifts > 0 && <p style={{ margin: "2px 0 0", fontSize: 13, color: D.muted }}>shifts started on time</p>}
+              </div>
+              {data.streak > 1 && <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 30, padding: "0 12px", borderRadius: 15, background: "#13281f", color: "#6ee7b7", fontSize: 12, fontWeight: 600 }}><Icon name="local_fire_department" size={16} fill />{data.streak} in a row</span>}
+            </div>
+            {data.last20.length > 0 && (
+              <div role="img" aria-label={`Last ${data.last20.length} shifts: ${data.last20.filter((x) => x === "on_time" || x === "excused").length} on time`} style={{ display: "grid", gridTemplateColumns: "repeat(10, minmax(0, 1fr))", gap: 5 }}>
+                {data.last20.map((st, i) => <span key={i} style={sq(st)} />)}
+              </div>
+            )}
+            <p style={{ margin: 0, fontSize: 12, color: D.muted }}>Late means clocking in more than {data.grace} minutes after your shift starts.</p>
+          </section>
+
+          <section aria-labelledby="lt-h" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <h2 id="lt-h" style={{ margin: 0, fontSize: 15, fontWeight: 500, color: D.soft }}>Late this month</h2>
+            {data.lates.length === 0 && <p style={{ margin: 0, padding: "14px 16px", borderRadius: 18, background: D.card, color: D.muted }}>None. Nice one.</p>}
+            {data.lates.map((l) => {
+              const key = `${l.date}${l.start}`;
+              return (
+                <div key={key} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", borderRadius: 18, background: D.card }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ width: 44, textAlign: "center" }}><p style={{ margin: 0, fontSize: 11, color: D.muted }}>{dayShort(l.date)}</p><p style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{dayNum(l.date)}</p></div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ margin: 0, fontFamily: mono, fontSize: 13 }}>Due {l.start} · {l.clockIn ? `in ${l.clockIn}` : "no clock-in"}</p>
+                      <p style={{ margin: "2px 0 0", fontSize: 12, color: D.muted }}>{l.status === "excused" ? `Excused${l.excusedBy ? ` by ${firstName(l.excusedBy)}` : ""}` : l.reason ? `Your reason: "${l.reason}"` : "No reason given"}</p>
+                    </div>
+                    <span style={{ fontWeight: 600, color: l.status === "excused" ? D.muted : l.status === "no_show" || l.minsLate > 15 ? "#fb923c" : D.amber }}>{l.status === "no_show" ? "Missed" : `${l.minsLate} min`}</span>
+                  </div>
+                  {editing === key ? (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input aria-label="What happened" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder="What happened?" style={{ flex: 1, minWidth: 0, height: 40, boxSizing: "border-box", padding: "0 12px", border: 0, borderRadius: 14, background: D.raised, color: "#ffffff", fontSize: 14, fontFamily: "inherit" }} />
+                      <button onClick={() => save(l)} disabled={busy} style={{ height: 40, padding: "0 14px", border: 0, borderRadius: 20, background: "#ffffff", color: D.bg, fontSize: 14, fontWeight: 600, fontFamily: "inherit" }}>{busy ? "…" : "Save"}</button>
+                    </div>
+                  ) : l.status !== "excused" && (
+                    <button onClick={() => { setEditing(key); setText(l.reason); }} style={{ height: 40, border: 0, borderRadius: 20, background: D.raised, color: "#ffffff", fontSize: 14, fontWeight: 500, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Icon name="edit_note" size={18} />{l.reason ? "Change what happened" : "Say what happened"}</button>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 18, background: "#1a1a1a", fontSize: 12, color: D.muted, lineHeight: 1.5 }}>
+            <Icon name="info" size={18} />
+            <span>Only you and the managers see this. If you&rsquo;re running late, tap Running late on Home before your shift so your manager knows.</span>
+          </div>
+        </>
+      )}
     </Screen>
   );
 }

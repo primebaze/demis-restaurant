@@ -923,3 +923,24 @@ model MeetLog {
 
   @@index([target])
 }
+
+/// Lateness: what was said or decided about one rota shift (the times themselves come from the
+/// sent rota and the clock-in app, worked out each time). One row per person, day and shift start.
+model MeetLateNote {
+  id              String    @id @default(cuid())
+  clockinId       Int
+  date            String // YYYY-MM-DD, London
+  start           String // HH:MM, the shift start on the rota they were sent
+  reason          String    @default("") // their own words ("Bus didn't come")
+  excused         Boolean   @default(false) // a manager excused it
+  excusedBy       String    @default("")
+  runningLateMins Int? // they said in advance they'd be up to this late
+  runningLateAt   DateTime?
+  alertedAt       DateTime? // managers were told "not in yet"
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([clockinId, date, start])
+  @@index([date])
+}
+

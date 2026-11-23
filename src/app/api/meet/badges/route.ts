@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireMeet } from "@/lib/meet-auth";
 import { housekeeping } from "@/lib/meet-housekeeping";
+import { checkNotInYet } from "@/lib/meet-lateness";
 import { londonToday } from "@/lib/meet-rota";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,7 @@ export async function GET() {
   const me = await requireMeet(true);
   if (!me) return NextResponse.json({ error: "Managers only" }, { status: 403 });
   await housekeeping().catch(() => {});
+  await checkNotInYet().catch(() => 0); // "not in yet" alerts (at most every 2 minutes)
   const today = londonToday();
   const [rota, hours, reports, tasks, phones, live] = await Promise.all([
     prisma.meetRequest.count({ where: { OR: [{ kind: "timeoff", status: "asked" }, { kind: "swap", status: "agreed", shiftDate: { gte: today } }] } }),

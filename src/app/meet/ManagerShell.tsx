@@ -7,7 +7,7 @@ import { Icon, IconFont } from "./ui";
 
 const C = { ink: "#141414", body: "#3b3834", coral: "#c2410c", badge: "#ffe4da" };
 
-export type ManagerPage = "home" | "calendar" | "rota" | "hours" | "notes" | "tasks" | "attendance" | "news" | "staff" | "reports";
+export type ManagerPage = "home" | "calendar" | "rota" | "hours" | "lateness" | "notes" | "tasks" | "attendance" | "news" | "staff" | "reports";
 
 /** Sidebar from the design (every manager page). */
 export function Sidebar({ current, badges = {} }: { current: ManagerPage; badges?: Partial<Record<ManagerPage, number>> }) {
@@ -16,6 +16,7 @@ export function Sidebar({ current, badges = {} }: { current: ManagerPage; badges
     ["Calendar", "calendar_month", "/meet/calendar", "calendar"],
     ["Rota", "view_timeline", "/meet/rota", "rota"],
     ["Hours", "schedule", "/meet/hours", "hours"],
+    ["Lateness", "alarm", "/meet/lateness", "lateness"],
     ["Meeting notes", "auto_stories", "/meet/notes", "notes"],
     ["Tasks", "check_circle", "/meet/tasks", "tasks"],
     ["Attendance", "how_to_reg", "/meet/attendance", "attendance"],

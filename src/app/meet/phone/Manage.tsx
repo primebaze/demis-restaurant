@@ -7,6 +7,7 @@ import NewMeeting from "../NewMeeting";
 
 /* 30 · Manager phone: the Manage tab for quick jobs. Rota building, payroll and attendance stay on the computer. */
 
+type LateShift = { id: number; name: string; date: string; start: string; branch: string; minsLate: number; runningLateMins: number | null; reason: string; lateThisMonth?: number };
 type Device = { id: string; clockinId: number; staffName: string; label: string };
 type Fix = { id: string; staffId: number; name: string; date: string; wasStart: string; wasEnd: string; start: string; end: string; reason: string; repeat?: boolean; watch?: boolean };
 type Report = { id: string; kind: string; category: string; body: string; urgent: boolean; branch: string; photo: string; from: string; status: string; at: string };
@@ -25,6 +26,8 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
   const reports = useData<{ reports: Report[] }>("/api/meet/reports?manage=1");
   const reqs = useData<{ waiting: Req[] }>("/api/meet/requests/manage");
   const tasks = useData<{ tasks: TaskRow[] }>("/api/meet/tasks?manage=1");
+  // Lateness: who isn't in yet (live), who said they're running late, and the month in one line.
+  const late = useData<{ stats: { onTimePct: number | null; late: number; noShows: number }; notInYet: LateShift[]; runningLate: LateShift[] }>("/api/meet/lateness?period=4w");
   const [newKind, setNewKind] = useState<"" | "call" | "room">("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
@@ -37,7 +40,9 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
   const swaps = (reqs.data?.waiting || []).filter((r) => r.kind === "swap").length;
   const timeoff = (reqs.data?.waiting || []).filter((r) => r.kind === "timeoff").length;
   const overdue = (tasks.data?.tasks || []).filter((t) => (t.status === "open" || t.status === "help") && t.dueDate && t.dueDate < today).length;
-  const count = urgent.length + phones.length + fixes.length + swaps + timeoff + otherReports;
+  const notIn = late.data?.notInYet || [];
+  const runningLate = late.data?.runningLate || [];
+  const count = urgent.length + phones.length + fixes.length + swaps + timeoff + otherReports + notIn.length;
 
   async function act(url: string, body: object, key: string, done: string, reload: () => void) {
     setBusy(key);
@@ -78,6 +83,29 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
       </div>
       {newKind && <NewMeeting kind={newKind} onClose={() => setNewKind("")} onCreated={(id) => { setNewKind(""); window.location.href = `/meet/${newKind === "room" ? "room" : "call"}/${id}`; }} />}
       {msg && <p role="status" style={{ margin: 0, fontSize: 13, color: D.soft }}>{msg}</p>}
+      {notIn.map((r) => (
+        <article key={`ni${r.id}${r.start}`} style={{ borderRadius: 22, background: "#2a1d0a", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: D.amber }}><Icon name="alarm" size={16} fill />Not clocked in{BRANCH[r.branch] ? ` · ${BRANCH[r.branch]}` : ""}</p>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {avatar(r.id, r.name)}
+            <div style={{ flex: 1, minWidth: 0 }}><p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{firstName(r.name)}</p><p style={{ margin: "2px 0 0", fontSize: 12, color: "#fde68a" }}>Shift started {r.start}{r.lateThisMonth ? ` · late ${r.lateThisMonth} time${r.lateThisMonth === 1 ? "" : "s"} this month` : ""}</p></div>
+            <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 500, color: D.amber }}>{r.minsLate} min</span>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button disabled={!!busy} onClick={() => act("/api/meet/lateness", { action: "nudge", clockinId: r.id, date: r.date, start: r.start }, `n${r.id}`, `${firstName(r.name)} has been nudged.`, late.reload)} style={{ flex: 1, height: 40, border: 0, borderRadius: 20, background: "#ffffff", color: D.bg, fontSize: 14, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Icon name="notifications" size={18} />{busy === `n${r.id}` ? "Sending…" : "Nudge"}</button>
+            <button disabled={!!busy} onClick={() => act("/api/meet/lateness", { action: "excuse", clockinId: r.id, date: r.date, start: r.start }, `e${r.id}`, `${firstName(r.name)}'s shift is excused.`, late.reload)} style={{ height: 40, padding: "0 16px", border: 0, borderRadius: 20, background: "#3a2a10", color: "#ffffff", fontSize: 14, fontFamily: "inherit" }}>Excuse</button>
+          </div>
+        </article>
+      ))}
+      {runningLate.map((r) => (
+        <article key={`rl${r.id}${r.start}`} style={card}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {avatar(r.id, r.name)}
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 12, color: D.muted }}>Running late · shift {r.start}</span><span style={{ display: "block", fontSize: 15, fontWeight: 500 }}>{firstName(r.name)}: about {r.runningLateMins} min{r.reason ? `, "${r.reason}"` : ""}</span></span>
+          </div>
+          <p style={{ margin: 0, fontSize: 12, color: D.muted }}>Counts as excused if they&rsquo;re in within that time.</p>
+        </article>
+      ))}
       {urgent.map((r) => (
         <article key={r.id} style={{ borderRadius: 22, background: r.kind === "person" ? "#1e1b2e" : "linear-gradient(140deg, #ff7a45, #e0502f)", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
           <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: r.kind === "person" ? "#c4b5fd" : "#ffffff" }}><Icon name={r.kind === "person" ? "lock" : "priority_high"} size={16} fill />{r.kind === "person" ? "Private report" : "Urgent report"}{BRANCH[r.branch] ? ` · ${BRANCH[r.branch]}` : ""} · {mins(r.at)}</p>
@@ -103,6 +131,7 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
         {link("/meet/rota/requests", "beach_access", "Time off", timeoff, D.peach)}
         {link("/meet/reports", "flag", "Reports", otherReports, D.peach)}
         {link("/meet/tasks", "notifications", "Nudge overdue tasks", overdue, "#ffffff", false, true)}
+        {link("/meet/lateness", "alarm", late.data?.stats.onTimePct != null ? `Lateness · ${late.data.stats.onTimePct}% on time` : "Lateness", (late.data?.stats.late || 0) + (late.data?.stats.noShows || 0), D.amber, false, true)}
         {link("/meet/staff", "groups", "Staff and phones", 0)}
       </div>
       <p style={{ margin: "0 4px", fontSize: 12, color: D.muted }}>Rota building, payroll and attendance stay on the computer.</p>
