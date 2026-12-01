@@ -5,19 +5,26 @@ import { prettyDate } from "@/lib/saturday-brunch";
 export { prettyDate };
 
 /*
- * Christmas Eve at Demi's, at both branches: one evening, booked like the Sunday
- * Feast (reserve free, pay at the door), with the Sunday Feast menu.
- * Guests pick Cricklewood or Streatham Hill. Bookings: ChristmasEveBooking.
+ * The Christmas Eve Feast at Demi's: two evenings (23 and 24 December) at both
+ * branches, booked like the Sunday Feast (reserve free, pay at the door), with the
+ * Sunday Feast menu. Guests pick a night and Cricklewood or Streatham Hill.
+ * Bookings: ChristmasEveBooking (its `date` says which night).
  *
  * Database bits (bookings on/off, spaces per branch) are in christmas-eve-settings.ts.
  *
- * Every detail guests see (date, hours, price, party size) is set here, so a change
+ * Every detail guests see (dates, hours, price, party size) is set here, so a change
  * is a one-line edit. The booking form keeps a copy of ARRIVAL_SLOTS; the
  * experiences test fails if the two drift.
  */
 
 export const XMAS_NAME = "Christmas Eve Feast";
-export const XMAS_DATE = "2026-12-24";
+/** The nights, in order. Same hours, price and menu on each. */
+export const XMAS_DATES = ["2026-12-23", "2026-12-24"];
+export function isXmasDate(v: unknown): v is string {
+  return typeof v === "string" && XMAS_DATES.includes(v);
+}
+/** Short label for all the nights, e.g. "23 & 24 December". */
+export const XMAS_DATES_LABEL = "23 & 24 December";
 export const XMAS_PATH = "/christmas-eve";
 
 export const XMAS_BRANCHES = {
@@ -39,7 +46,7 @@ export const XMAS_MAX_PARTY = 15;
 export const XMAS_START = "5pm";
 export const XMAS_END = "10pm";
 export const ARRIVAL_SLOTS = ["17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"];
-/** Once the last arrival time has passed on the night (London), bookings close. */
+/** Once the last arrival time has passed on a night (London), that night closes. */
 export const LAST_ARRIVAL_MIN = 21 * 60 + 30;
 /** How long a table is held for, used for the calendar invite. */
 export const XMAS_WINDOW_MIN = 120;
@@ -62,9 +69,14 @@ function londonMinutes(d: Date): number {
   return (h % 24) * 60 + m;
 }
 
-/** True once the night has been and gone (after the last arrival on the 24th, London time). */
-export function xmasIsOver(now: Date = new Date()): boolean {
+/** True once a night has been and gone (after its last arrival time, London time). */
+export function nightIsOver(date: string, now: Date = new Date()): boolean {
   const today = serviceDate(now);
-  return today > XMAS_DATE || (today === XMAS_DATE && londonMinutes(now) >= LAST_ARRIVAL_MIN);
+  return today > date || (today === date && londonMinutes(now) >= LAST_ARRIVAL_MIN);
+}
+
+/** True once every night has passed. */
+export function xmasIsOver(now: Date = new Date()): boolean {
+  return XMAS_DATES.every((d) => nightIsOver(d, now));
 }
 

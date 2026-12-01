@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { sendViaResend, sendRawEmail, isResendConfigured } from "@/lib/email";
-import { XMAS_DATE, XMAS_PATH, XMAS_BRANCHES, isXmasBranch } from "@/lib/christmas-eve";
+import { XMAS_DATES, XMAS_PATH, XMAS_BRANCHES, isXmasBranch, isXmasDate } from "@/lib/christmas-eve";
 import { serviceDate } from "@/lib/checkin-auth";
 import { trackedSiteUrl } from "@/lib/marketing";
 export const dynamic = "force-dynamic";
@@ -56,7 +56,7 @@ async function pastGuests(): Promise<{ email: string; name: string }[]> {
   const [feast, buffet, booked, unsubbed] = await Promise.all([
     prisma.saturdayBrunchBooking.findMany({ where, orderBy: { createdAt: "desc" }, select: { email: true, name: true, createdAt: true } }),
     prisma.sundayBuffetBooking.findMany({ where, orderBy: { createdAt: "desc" }, select: { email: true, name: true, createdAt: true } }),
-    prisma.christmasEveBooking.findMany({ where: { date: XMAS_DATE, status: { not: "cancelled" } }, select: { email: true } }),
+    prisma.christmasEveBooking.findMany({ where: { date: { in: XMAS_DATES }, status: { not: "cancelled" } }, select: { email: true } }),
     prisma.mailingContact.findMany({ where: { unsubscribed: true }, select: { email: true } }),
   ]);
   const skip = new Set([...booked, ...unsubbed].map((r) => r.email.trim().toLowerCase()));
@@ -78,7 +78,7 @@ export async function GET(req: Request) {
 }
 
 /**
- * POST { subject, message, branch?, offset }        everyone booked for Christmas Eve (one branch or both)
+ * POST { subject, message, date?, branch?, offset } everyone booked (one night or both, one branch or both)
  * POST { subject, message, scope: "all", offset }   past Feast and Buffet guests
  * Sends 25 per call; the admin screen calls again with nextOffset until it comes back null.
  */
@@ -86,7 +86,7 @@ export async function POST(req: Request) {
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { subject, message, branch, scope, offset: rawOffset } = await req.json().catch(() => ({}));
+  const { subject, message, date, branch, scope, offset: rawOffset } = await req.json().catch(() => ({}));
   if (!subject?.trim() || !message?.trim()) return NextResponse.json({ error: "Subject and message are required" }, { status: 400 });
   const subj = String(subject).slice(0, 150);
   const all = scope === "all";
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
     ? (await pastGuests()).map((g) => ({ ...g, signOff: "Demi&rsquo;s Restaurant" }))
     : (
         await prisma.christmasEveBooking.findMany({
-          where: { date: XMAS_DATE, status: { not: "cancelled" }, email: { not: "" }, ...(isXmasBranch(branch) ? { branch } : {}) },
+          where: { date: isXmasDate(date) ? date : { in: XMAS_DATES }, status: { not: "cancelled" }, email: { not: "" }, ...(isXmasBranch(branch) ? { branch } : {}) },
           orderBy: { createdAt: "asc" },
           select: { email: true, name: true, branch: true },
         })
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
   const offset = Math.max(0, Math.floor(Number(rawOffset) || 0));
   const page = list.slice(offset, offset + PAGE_SIZE);
   // One campaign per send day for the past-guest invite, one for the booked guests, so Link Clicks counts them apart.
-  const campaign = all ? `xmas-all-${serviceDate()}` : `xmas-${XMAS_DATE}`;
+  const campaign = all ? `xmas-all-${serviceDate()}` : `xmas-${isXmasDate(date) ? date : "booked"}`;
   let sent = 0, failed = 0;
   for (let i = 0; i < page.length; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, SEND_GAP_MS));

@@ -104,15 +104,15 @@ Copy the feast's pieces rather than sharing them, so the two can differ:
 
 ---
 
-## Christmas Eve (one night, both branches)
+## Christmas Eve Feast (23 and 24 December, both branches)
 
-Christmas Eve is a one-off: one date, guests pick Cricklewood or Streatham Hill, the
+A one-off over two nights: guests pick a night and Cricklewood or Streatham Hill. The
 Sunday Feast menu, reserve free and pay on the night. Built as Option B, with its own pieces:
 
 | Part | File |
 |---|---|
-| **Settings: date, branches, price, hours, party size** | `src/lib/christmas-eve.ts` |
-| Bookings on/off and the most people per branch (database) | `src/lib/christmas-eve-settings.ts` |
+| **Settings: nights, branches, price, hours, party size** | `src/lib/christmas-eve.ts` |
+| Bookings on/off and the most people per branch per night (database) | `src/lib/christmas-eve-settings.ts` |
 | Public page and form | `src/app/christmas-eve/page.tsx`, `ChristmasBooking.tsx` |
 | "Are you still coming?" page | `src/app/christmas-eve/confirm/` |
 | Booking API, emails, calendar invite | `src/app/api/christmas-eve/route.ts` |
@@ -120,11 +120,11 @@ Sunday Feast menu, reserve free and pay on the night. Built as Option B, with it
 | Database table | `ChristmasEveBooking` in `prisma/schema.prisma` |
 | Hero photo | `public/christmas/hero.webp` |
 
-- Bookings close by themselves after the last arrival time on the night.
+- Each night closes by itself after its last arrival time; bookings end after the last night.
 - Email everyone can reach booked guests (one branch or both), or every past Sunday Feast
   and Sunday Buffet guest (one email each; anyone already booked or unsubscribed is left out).
   `{xmas}` in a message becomes a tracked booking link (Email Blast too).
-- **Next year:** change `XMAS_DATE` (and the weekday on the Book a Table card and Events page).
+- **Next year:** change `XMAS_DATES` and `XMAS_DATES_LABEL` (and the dates on the Book a Table card and Events page).
   Settings and bookings are keyed by date, so the new year starts clean.
 - One copy to keep in step: `ARRIVAL_SLOTS` in `ChristmasBooking.tsx` (the test checks it).
 

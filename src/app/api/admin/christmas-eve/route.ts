@@ -1,40 +1,46 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
-import { XMAS_DATE, XMAS_PRICE, XMAS_BRANCHES, XMAS_START, XMAS_END, isXmasBranch, prettyDate } from "@/lib/christmas-eve";
+import { XMAS_DATES, XMAS_DATES_LABEL, XMAS_PRICE, XMAS_BRANCHES, XMAS_START, XMAS_END, isXmasBranch, isXmasDate, prettyDate } from "@/lib/christmas-eve";
 import { xmasAvailability, setXmasOpen, setXmasCapacity } from "@/lib/christmas-eve-settings";
 import { HEARD_FROM_OPTIONS, heardFromLabel } from "@/lib/heard-from";
 export const dynamic = "force-dynamic";
 
 /**
- * GET ?branch=cricklewood|streatham (or none for both): Christmas Eve reservations,
- * totals, and the settings (bookings on/off, the most covers per branch).
+ * GET ?date=YYYY-MM-DD&branch=cricklewood|streatham (either left out = all): reservations,
+ * totals, and the settings (bookings on/off, the most people per branch on each night).
  */
 export async function GET(req: Request) {
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const raw = new URL(req.url).searchParams.get("branch");
-  const branch = isXmasBranch(raw) ? raw : null;
+  const params = new URL(req.url).searchParams;
+  const rawBranch = params.get("branch");
+  const branch = isXmasBranch(rawBranch) ? rawBranch : null;
+  const rawDate = params.get("date");
+  const date = isXmasDate(rawDate) ? rawDate : null;
   const avail = await xmasAvailability();
 
   try {
     const rows = await prisma.christmasEveBooking.findMany({
-      where: { date: XMAS_DATE, ...(branch ? { branch } : {}) },
-      orderBy: [{ arrivalTime: "asc" }, { createdAt: "asc" }],
+      where: { date: date ?? { in: XMAS_DATES }, ...(branch ? { branch } : {}) },
+      orderBy: [{ date: "asc" }, { arrivalTime: "asc" }, { createdAt: "asc" }],
     });
     const active = rows.filter((b) => b.status !== "cancelled");
     return NextResponse.json({
-      date: XMAS_DATE,
-      prettyDate: prettyDate(XMAS_DATE),
+      date,
+      prettyDate: date ? prettyDate(date) : XMAS_DATES_LABEL,
+      dates: XMAS_DATES.map((d) => ({ date: d, prettyDate: prettyDate(d) })),
       price: XMAS_PRICE,
       hours: `${XMAS_START} to ${XMAS_END}`,
       branch,
       open: avail.open,
       over: avail.over,
-      branches: avail.branches,
+      nights: avail.nights,
       bookings: rows.map((b) => ({
         id: b.id,
+        date: b.date,
+        prettyDate: prettyDate(b.date),
         branch: b.branch,
         branchName: isXmasBranch(b.branch) ? XMAS_BRANCHES[b.branch].name : b.branch,
         name: b.name,
@@ -65,16 +71,16 @@ export async function GET(req: Request) {
   } catch {
     // Table not created yet (npx prisma db push not run).
     return NextResponse.json({
-      date: XMAS_DATE, prettyDate: prettyDate(XMAS_DATE), price: XMAS_PRICE, branch, open: avail.open, over: avail.over,
-      branches: avail.branches, bookings: [], heardFrom: [],
+      date, prettyDate: date ? prettyDate(date) : XMAS_DATES_LABEL, dates: XMAS_DATES.map((d) => ({ date: d, prettyDate: prettyDate(d) })),
+      price: XMAS_PRICE, branch, open: avail.open, over: avail.over, nights: avail.nights, bookings: [], heardFrom: [],
       summary: { reservations: 0, people: 0, confirmed: 0, cancelled: 0, revenue: 0 }, notMigrated: true,
     });
   }
 }
 
 /**
- * POST { action: "open", open: boolean }                 bookings on or off (both branches)
- * POST { action: "capacity", branch, capacity: n|null }  most covers at a branch; null = no limit
+ * POST { action: "open", open: boolean }                       bookings on or off (all nights, both branches)
+ * POST { action: "capacity", date, branch, capacity: n|null }  most people at a branch on a night; null = no limit
  */
 export async function POST(req: Request) {
   const { unauthorized } = await requireAdmin();
@@ -87,12 +93,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
   if (body.action === "capacity") {
+    if (!isXmasDate(body.date)) return NextResponse.json({ error: "Which night?" }, { status: 400 });
     if (!isXmasBranch(body.branch)) return NextResponse.json({ error: "Which branch?" }, { status: 400 });
     const cap = body.capacity === null || body.capacity === "" ? null : Number(body.capacity);
     if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 1000)) {
       return NextResponse.json({ error: "Enter a whole number, or leave it empty for no limit" }, { status: 400 });
     }
-    await setXmasCapacity(body.branch, cap);
+    await setXmasCapacity(body.date, body.branch, cap);
     return NextResponse.json({ ok: true });
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });

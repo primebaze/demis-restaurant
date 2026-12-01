@@ -146,18 +146,25 @@ test("Christmas Eve: arrival times are in order, on the half hour, and the last 
   assert.equal(xmas.LAST_ARRIVAL_MIN, h * 60 + m, "LAST_ARRIVAL_MIN isn't the last arrival time");
 });
 
-test("Christmas Eve: the date is a 24 December and party sizes make sense", () => {
-  assert.match(xmas.XMAS_DATE, /^\d{4}-12-24$/);
+test("Christmas Eve: the nights are 23 and 24 December, in order, and party sizes make sense", () => {
+  assert.ok(xmas.XMAS_DATES.length > 0);
+  assert.deepEqual(xmas.XMAS_DATES, [...xmas.XMAS_DATES].sort(), "nights are out of order");
+  for (const d of xmas.XMAS_DATES) assert.match(d, /^\d{4}-12-2[34]$/);
+  assert.ok(xmas.isXmasDate("2026-12-23") && xmas.isXmasDate("2026-12-24") && !xmas.isXmasDate("2026-12-25"));
   assert.ok(xmas.XMAS_MIN_PARTY >= 1 && xmas.XMAS_MAX_PARTY >= xmas.XMAS_MIN_PARTY);
   assert.ok(xmas.XMAS_PRICE > 0);
 });
 
-test("Christmas Eve: bookings close after the last arrival on the night (London time)", () => {
+test("Christmas Eve: each night closes after its last arrival (London time); bookings end after the last night", () => {
   // London is on GMT in December, so UTC = local time.
   const [h, m] = xmas.ARRIVAL_SLOTS[xmas.ARRIVAL_SLOTS.length - 1].split(":");
-  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T12:00:00Z`)), false);
-  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T${h}:${String(Number(m) - 1).padStart(2, "0")}:00Z`)), false);
-  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T${h}:${m}:00Z`)), true);
+  const just = (d: string, mins: string) => new Date(`${d}T${h}:${mins}:00Z`);
+  const [first, last] = [xmas.XMAS_DATES[0], xmas.XMAS_DATES[xmas.XMAS_DATES.length - 1]];
+  assert.equal(xmas.nightIsOver(first, just(first, String(Number(m) - 1).padStart(2, "0"))), false);
+  assert.equal(xmas.nightIsOver(first, just(first, m)), true);
+  assert.equal(xmas.nightIsOver(last, just(first, m)), false, "the second night stays open after the first closes");
+  assert.equal(xmas.xmasIsOver(just(first, m)), false);
+  assert.equal(xmas.xmasIsOver(just(last, m)), true);
   assert.equal(xmas.xmasIsOver(new Date("2026-12-01T09:00:00Z")), false);
   assert.equal(xmas.xmasIsOver(new Date("2026-12-25T09:00:00Z")), true);
 });

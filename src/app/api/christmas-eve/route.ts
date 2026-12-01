@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  XMAS_NAME, XMAS_DATE, XMAS_BRANCHES, XMAS_PRICE, XMAS_MIN_PARTY, XMAS_MAX_PARTY, XMAS_START, XMAS_END,
-  XMAS_WINDOW_MIN, XMAS_PATH, ARRIVAL_SLOTS, isArrivalSlot, isXmasBranch, prettyDate, type XmasBranch,
+  XMAS_NAME, XMAS_DATES_LABEL, XMAS_BRANCHES, XMAS_PRICE, XMAS_MIN_PARTY, XMAS_MAX_PARTY, XMAS_START, XMAS_END,
+  XMAS_WINDOW_MIN, XMAS_PATH, ARRIVAL_SLOTS, isArrivalSlot, isXmasBranch, isXmasDate, prettyDate, type XmasBranch,
 } from "@/lib/christmas-eve";
 import { xmasAvailability } from "@/lib/christmas-eve-settings";
 import { addMinutes } from "@/lib/saturday-brunch";
@@ -32,13 +32,13 @@ function withTimeout(p: Promise<boolean>, ms = 8000): Promise<boolean> {
 }
 
 /** The guest's table as a calendar event, from arrival. */
-function xmasEvent(o: { id: string; branch: XmasBranch; arrivalTime: string; partySize: number }): IcsEvent {
+function xmasEvent(o: { id: string; date: string; branch: XmasBranch; arrivalTime: string; partySize: number }): IcsEvent {
   const start = o.arrivalTime || ARRIVAL_SLOTS[0];
   const site = XMAS_BRANCHES[o.branch];
   return {
     uid: `xmas-${o.id}@demisrestaurant.co.uk`,
-    start: londonToUtc(XMAS_DATE, start),
-    end: londonToUtc(XMAS_DATE, addMinutes(start, XMAS_WINDOW_MIN)),
+    start: londonToUtc(o.date, start),
+    end: londonToUtc(o.date, addMinutes(start, XMAS_WINDOW_MIN)),
     summary: `${XMAS_NAME} at Demi's ${site.name}`,
     description: `${XMAS_NAME}, party of ${o.partySize}, arriving ${start}. £${XMAS_PRICE} per person, paid at the door.`,
     location: site.address,
@@ -54,11 +54,17 @@ export async function GET() {
     {
       bookingsOpen: a.open && !a.over,
       over: a.over,
-      // Per branch: name, address, spaces left (null = no limit), sold out.
-      branches: a.branches.map((b) => ({ branch: b.branch, name: b.name, address: b.address, spotsLeft: b.spotsLeft, soldOut: b.soldOut })),
-      allSoldOut: a.branches.every((b) => b.soldOut),
-      date: XMAS_DATE,
-      prettyDate: prettyDate(XMAS_DATE),
+      // Each night (passed nights left out), and per branch: spaces left (null = no limit), sold out.
+      nights: a.nights
+        .filter((n) => !n.over)
+        .map((n) => ({
+          date: n.date,
+          prettyDate: n.prettyDate,
+          soldOut: n.soldOut,
+          branches: n.branches.map((b) => ({ branch: b.branch, name: b.name, address: b.address, spotsLeft: b.spotsLeft, soldOut: b.soldOut })),
+        })),
+      allSoldOut: a.nights.filter((n) => !n.over).every((n) => n.soldOut),
+      datesLabel: XMAS_DATES_LABEL,
       price: XMAS_PRICE,
       minParty: XMAS_MIN_PARTY,
       maxParty: XMAS_MAX_PARTY,
@@ -118,7 +124,9 @@ export async function POST(req: Request) {
   const heardFrom = parseHeardFrom(body.heardFrom);
   const source = body.source === "popup" ? "popup" : "";
   const branch = body.branch;
+  const date = body.date;
 
+  if (!isXmasDate(date)) return NextResponse.json({ error: "Please choose a night" }, { status: 400 });
   if (!isXmasBranch(branch)) return NextResponse.json({ error: "Please choose Cricklewood or Streatham Hill" }, { status: 400 });
   if (!name) return NextResponse.json({ error: "Please enter your name" }, { status: 400 });
   if (!phone) return NextResponse.json({ error: "Please enter your phone number" }, { status: 400 });
@@ -134,39 +142,42 @@ export async function POST(req: Request) {
   }
 
   const site = XMAS_BRANCHES[branch];
-  const avail = a.branches.find((b) => b.branch === branch)!;
-  if (avail.soldOut) return NextResponse.json({ error: `Christmas Eve at ${site.name} is fully booked.` }, { status: 409 });
+  const night = a.nights.find((n) => n.date === date)!;
+  const day = night.prettyDate;
+  if (night.over) return NextResponse.json({ error: `${day} has passed. Please pick another night.` }, { status: 400 });
+  const avail = night.branches.find((b) => b.branch === branch)!;
+  if (avail.soldOut) return NextResponse.json({ error: `${site.name} is fully booked on ${day}.` }, { status: 409 });
   if (avail.spotsLeft !== null && partySize > avail.spotsLeft) {
-    return NextResponse.json({ error: `Only ${avail.spotsLeft} space${avail.spotsLeft === 1 ? "" : "s"} left at ${site.name}.` }, { status: 409 });
+    return NextResponse.json({ error: `Only ${avail.spotsLeft} space${avail.spotsLeft === 1 ? "" : "s"} left at ${site.name} on ${day}.` }, { status: 409 });
   }
 
-  // One booking per email for the night, at either branch.
+  // One booking per email per night, at either branch.
   const already = await prisma.christmasEveBooking.findFirst({
-    where: { date: XMAS_DATE, email, status: { not: "cancelled" } },
+    where: { date, email, status: { not: "cancelled" } },
     select: { id: true },
   });
   if (already) {
     return NextResponse.json(
-      { error: "You've already got a table for Christmas Eve. To change it, give us a call." },
+      { error: `You've already got a table on ${day}. To change it, give us a call.` },
       { status: 409 }
     );
   }
 
   const booking = await prisma.christmasEveBooking.create({
-    data: { date: XMAS_DATE, branch, name, email, phone, partySize, arrivalTime, pricePerHead: XMAS_PRICE, heardFrom, source, ip },
+    data: { date, branch, name, email, phone, partySize, arrivalTime, pricePerHead: XMAS_PRICE, heardFrom, source, ip },
   });
 
   // Must be awaited: Vercel freezes the function once the response is returned.
-  const ev = xmasEvent({ id: booking.id, branch, arrivalTime, partySize });
+  const ev = xmasEvent({ id: booking.id, date, branch, arrivalTime, partySize });
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "bookings@demisrestaurant.co.uk";
   const [guestSent, adminSent] = await Promise.all([
     withTimeout(
-      deliver(email, `Your ${XMAS_NAME} table is confirmed`, guestEmailHtml({ name, branch, partySize, arrivalTime, calendarUrl: googleCalendarUrl(ev) }), [
+      deliver(email, `Your ${XMAS_NAME} table is confirmed`, guestEmailHtml({ name, date, branch, partySize, arrivalTime, calendarUrl: googleCalendarUrl(ev) }), [
         { filename: "demis-christmas-eve.ics", content: buildIcs(ev), contentType: "text/calendar; charset=utf-8; method=PUBLISH" },
       ])
     ).catch(() => false),
     withTimeout(
-      deliver(adminEmail, `New ${XMAS_NAME} reservation · ${site.name} · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, branch, partySize, arrivalTime, heardFrom }))
+      deliver(adminEmail, `New ${XMAS_NAME} reservation · ${day} · ${site.name} · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, branch, partySize, arrivalTime, heardFrom }))
     ).catch(() => false),
   ]);
   if (!guestSent) console.error(`[Christmas Eve] Guest confirmation email FAILED → ${email}`);
@@ -174,8 +185,8 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     id: booking.id,
-    date: XMAS_DATE,
-    prettyDate: prettyDate(XMAS_DATE),
+    date,
+    prettyDate: day,
     branchName: site.name,
     partySize,
     arrivalTime,
@@ -184,7 +195,7 @@ export async function POST(req: Request) {
   });
 }
 
-function adminEmailHtml(o: { name: string; email: string; phone: string; branch: XmasBranch; partySize: number; arrivalTime: string; heardFrom: string }): string {
+function adminEmailHtml(o: { name: string; email: string; phone: string; date: string; branch: XmasBranch; partySize: number; arrivalTime: string; heardFrom: string }): string {
   const row = (k: string, v: string) =>
     `<tr><td style="padding:6px 0;color:#888;font-size:13px;width:120px;">${k}</td><td style="padding:6px 0;color:#111;font-size:14px;font-weight:600;">${v}</td></tr>`;
   return `<!DOCTYPE html><html><body style="margin:0;background:#f4f4f4;font-family:Helvetica,Arial,sans-serif;">
@@ -197,7 +208,7 @@ function adminEmailHtml(o: { name: string; email: string; phone: string; branch:
     ${row("Party size", String(o.partySize))}
     ${row("Price", `&pound;${XMAS_PRICE} pp (&pound;${XMAS_PRICE * o.partySize} total)`)}
     ${row("Arriving", esc(o.arrivalTime))}
-    ${row("Date", prettyDate(XMAS_DATE))}
+    ${row("Date", prettyDate(o.date))}
     ${row("Email", esc(o.email))}
     ${row("Phone", esc(o.phone))}
     ${row("Heard about us", heardFromLabel(o.heardFrom) || "Not said")}
@@ -205,7 +216,7 @@ function adminEmailHtml(o: { name: string; email: string; phone: string; branch:
 </table></td></tr></table></body></html>`;
 }
 
-function guestEmailHtml(o: { name: string; branch: XmasBranch; partySize: number; arrivalTime: string; calendarUrl: string }): string {
+function guestEmailHtml(o: { name: string; date: string; branch: XmasBranch; partySize: number; arrivalTime: string; calendarUrl: string }): string {
   const site = XMAS_BRANCHES[o.branch];
   return `<!DOCTYPE html><html><body style="margin:0;background:#f0f0f0;font-family:Georgia,serif;">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f0f0f0;padding:40px 20px;"><tr><td align="center">
@@ -218,7 +229,7 @@ function guestEmailHtml(o: { name: string; branch: XmasBranch; partySize: number
   <p style="margin:0 0 16px;">Hi ${esc(o.name)},</p>
   <p style="margin:0 0 16px;">Your table for our ${XMAS_NAME} at ${site.name} is <strong>confirmed</strong>. We can't wait to celebrate with you.</p>
   <table width="100%" style="background:#faf7f0;border-radius:8px;margin:0 0 16px;"><tr><td style="padding:20px;text-align:center;">
-    <div style="font-family:Georgia,serif;font-size:22px;color:#8b0000;">${prettyDate(XMAS_DATE)}</div>
+    <div style="font-family:Georgia,serif;font-size:22px;color:#8b0000;">${prettyDate(o.date)}</div>
     <div style="font-size:13px;color:#666;margin-top:6px;">Party of ${o.partySize} &middot; arriving ${esc(o.arrivalTime)}</div>
     <div style="font-size:13px;color:#666;margin-top:4px;">${XMAS_NAME} &mdash; &pound;${XMAS_PRICE} per person, paid at the door</div>
     <div style="font-size:13px;color:#666;margin-top:4px;">Served ${XMAS_START} to ${XMAS_END}</div>
@@ -226,7 +237,7 @@ function guestEmailHtml(o: { name: string; branch: XmasBranch; partySize: number
   <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;"><tr><td align="center">
     <a href="${o.calendarUrl}" style="display:inline-block;border:1px solid #e0a98c;color:#b85e2c;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:600;text-decoration:none;padding:11px 22px;border-radius:6px;">Add to Google Calendar</a>
   </td></tr></table>
-  <p style="margin:0;color:#666;font-size:13px;">${site.address}. Questions? Call us on ${site.phone}. See you on Christmas Eve!</p>
+  <p style="margin:0;color:#666;font-size:13px;">${site.address}. Questions? Call us on ${site.phone}. See you then!</p>
 </td></tr>
 </table></td></tr></table></body></html>`;
 }

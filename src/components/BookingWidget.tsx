@@ -337,7 +337,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
           >
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <p className="text-[10px] uppercase tracking-widest text-stone-500 font-semibold">Thursday 24 December</p>
+                <p className="text-[10px] uppercase tracking-widest text-stone-500 font-semibold">23 &amp; 24 December</p>
                 <span className="rounded-full bg-gold-300 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ink-900">New</span>
               </div>
               <h3 className="text-lg font-bold text-white">Christmas Eve Feast</h3>

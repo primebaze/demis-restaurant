@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Check } from "lucide-react";
 import { ChristmasBooking } from "./ChristmasBooking";
-import { XMAS_PRICE, XMAS_START, XMAS_END, XMAS_BRANCHES, XMAS_DATE, prettyDate } from "@/lib/christmas-eve";
+import { XMAS_PRICE, XMAS_START, XMAS_END, XMAS_BRANCHES, XMAS_DATES_LABEL } from "@/lib/christmas-eve";
 
 export const metadata: Metadata = {
   title: "Christmas Eve Feast | Cricklewood & Streatham Hill",
-  description: `Christmas Eve at Demi's: three courses brought to your table to share, £${XMAS_PRICE} per person, with a winter warmer each. Cricklewood and Streatham Hill, ${XMAS_START} to ${XMAS_END}.`,
+  description: `The Christmas Eve Feast at Demi's: three courses brought to your table to share, £${XMAS_PRICE} per person, with a winter warmer each. Cricklewood and Streatham Hill, ${XMAS_DATES_LABEL}, ${XMAS_START} to ${XMAS_END}.`,
   alternates: { canonical: "https://www.demisrestaurant.co.uk/christmas-eve" },
   openGraph: {
     title: "Christmas Eve Feast at Demi's",
@@ -57,7 +57,7 @@ function Course({ no, title, children }: { no: string; title: string; children: 
 }
 
 export default function ChristmasEvePage() {
-  const day = prettyDate(XMAS_DATE); // "Thursday 24 December"
+  const day = XMAS_DATES_LABEL; // "23 & 24 December"
   const hours = `${XMAS_START} to ${XMAS_END}`;
   return (
     <div className="min-h-screen bg-ink-900 pb-24">
@@ -211,7 +211,7 @@ export default function ChristmasEvePage() {
         </div>
 
         <div className="mt-16 text-center">
-          <p className="text-lg text-stone-300 mb-4 font-[family-name:var(--font-display)]">Ready for Christmas Eve?</p>
+          <p className="text-lg text-stone-300 mb-4 font-[family-name:var(--font-display)]">Ready to celebrate?</p>
           <a href="#book" className="inline-block px-8 py-4 bg-gold-300 text-black font-semibold rounded-xl hover:bg-gold-400 transition">
             Book a table
           </a>

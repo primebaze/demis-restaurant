@@ -30,7 +30,7 @@ export function ConfirmClient({ token, name, prettyDate, branchName, hours, alre
           <svg viewBox="0 0 24 24" fill="none" stroke="#e3c07a" strokeWidth="2.5" className="w-8 h-8"><path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </div>
         <p className="text-2xl font-semibold text-white font-[family-name:var(--font-display)]">You&rsquo;re confirmed</p>
-        <p className="mt-3 text-stone-400">Thanks{name ? `, ${name}` : ""}! We&rsquo;ve got your table for <span className="text-white">{prettyDate}</span>. See you on Christmas Eve.</p>
+        <p className="mt-3 text-stone-400">Thanks{name ? `, ${name}` : ""}! We&rsquo;ve got your table for <span className="text-white">{prettyDate}</span>. See you then.</p>
         <p className="mt-2 text-sm text-stone-500">Christmas Eve Feast · {hours}{branchName ? ` · ${branchName}` : ""}</p>
       </div>
     );

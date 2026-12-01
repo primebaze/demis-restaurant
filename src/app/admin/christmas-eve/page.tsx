@@ -8,11 +8,18 @@ import {
 import { OwnLayout, PageHead, GlassStats, Sheet, SheetTitle, SheetFooter, Tag, Empty, btn, table, tableWrap, type Tone } from "@/components/admin/ui";
 
 type Booking = {
-  id: string; branch: string; branchName: string; name: string; email: string; phone: string; partySize: number; arrivalTime: string;
+  id: string; date: string; prettyDate: string; branch: string; branchName: string; name: string; email: string; phone: string; partySize: number; arrivalTime: string;
   pricePerHead: number; heardFrom: string; status: string; confirmSentAt: string | null; confirmedAt: string | null; createdAt: string;
 };
 type Summary = { reservations: number; people: number; confirmed: number; cancelled: number; revenue: number };
 type BranchRow = { branch: string; name: string; capacity: number | null; booked: number; spotsLeft: number | null; soldOut: boolean };
+type NightRow = { date: string; prettyDate: string; over: boolean; branches: BranchRow[] };
+
+/** "2026-12-23" to "Wed 23 Dec". */
+function shortNight(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+}
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   booked: { tone: "gold", label: "Booked" },
@@ -116,12 +123,14 @@ const EMPTY: Summary = { reservations: 0, people: 0, confirmed: 0, cancelled: 0,
 
 export default function AdminChristmasEvePage() {
   const [branch, setBranch] = useState(""); // "" = both
+  const [night, setNight] = useState(""); // "" = both nights
+  const [dates, setDates] = useState<{ date: string; prettyDate: string }[]>([]);
   const [prettyDate, setPrettyDate] = useState("");
   const [hours, setHours] = useState("");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [summary, setSummary] = useState<Summary>(EMPTY);
   const [heardFrom, setHeardFrom] = useState<{ label: string; count: number }[]>([]);
-  const [branches, setBranches] = useState<BranchRow[]>([]);
+  const [nights, setNights] = useState<NightRow[]>([]);
   const [bookingsOpen, setBookingsOpen] = useState<boolean | null>(null);
   const [over, setOver] = useState(false);
   const [notMigrated, setNotMigrated] = useState(false);
@@ -150,17 +159,22 @@ export default function AdminChristmasEvePage() {
 
   const withEmail = bookings.filter((b) => b.status !== "cancelled" && b.email).length;
   const branchLabel = BRANCH_TABS.find((t) => t.key === branch)?.label || "Both";
-  const who = branch ? `at ${branchLabel}` : "at both branches";
+  const nightLabel = night ? dates.find((d) => d.date === night)?.prettyDate || night : "";
+  const who = `${night ? `on ${nightLabel}` : "on both nights"} ${branch ? `at ${branchLabel}` : "at both branches"}`;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/christmas-eve${branch ? `?branch=${branch}` : ""}`);
+      const q = new URLSearchParams();
+      if (night) q.set("date", night);
+      if (branch) q.set("branch", branch);
+      const res = await fetch(`/api/admin/christmas-eve${q.toString() ? `?${q}` : ""}`);
       const d = await res.json();
       setBookings(d.bookings || []);
       setSummary(d.summary || EMPTY);
       setHeardFrom(d.heardFrom || []);
-      setBranches(d.branches || []);
+      setNights(d.nights || []);
+      setDates(d.dates || []);
       setPrettyDate(d.prettyDate || "");
       setHours(d.hours || "");
       setBookingsOpen(typeof d.open === "boolean" ? d.open : true);
@@ -169,7 +183,7 @@ export default function AdminChristmasEvePage() {
     } finally {
       setLoading(false);
     }
-  }, [branch]);
+  }, [branch, night]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -185,7 +199,7 @@ export default function AdminChristmasEvePage() {
   async function toggleBookings() {
     if (bookingsOpen === null) return;
     const next = !bookingsOpen;
-    if (!next && !confirm("Turn off Christmas Eve bookings? Guests won't be able to book at either branch until you turn them back on.")) return;
+    if (!next && !confirm("Turn off Christmas Eve Feast bookings? Guests won't be able to book either night, at either branch, until you turn them back on.")) return;
     setSavingOpen(true);
     try {
       const res = await fetch("/api/admin/christmas-eve", {
@@ -198,16 +212,16 @@ export default function AdminChristmasEvePage() {
     }
   }
 
-  async function saveCapacity(b: string, raw: string, current: number | null) {
+  async function saveCapacity(date: string, b: string, raw: string, current: number | null) {
     const value = raw.trim() === "" ? null : Number(raw.trim());
     if (value === current) return;
     if (value !== null && (!Number.isInteger(value) || value < 0)) { setCapNote("Enter a whole number, or leave it empty for no limit."); return; }
-    setSavingCap(b);
+    setSavingCap(`${date}|${b}`);
     setCapNote("");
     try {
       const res = await fetch("/api/admin/christmas-eve", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "capacity", branch: b, capacity: value }),
+        body: JSON.stringify({ action: "capacity", date, branch: b, capacity: value }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) setCapNote(d.error || "Couldn't save that.");
@@ -258,7 +272,7 @@ export default function AdminChristmasEvePage() {
     const total = all ? allCount ?? 0 : withEmail;
     const question = all
       ? `Email all ${total} past Sunday Feast and Sunday Buffet guests? Each person gets one email. Anyone already booked for Christmas Eve is left out.`
-      : `Email all ${total} guest${total === 1 ? "" : "s"} booked for Christmas Eve ${who}?`;
+      : `Email all ${total} guest${total === 1 ? "" : "s"} booked ${who}?`;
     if (!confirm(question)) return;
     setMailing(true);
     setMailNote("");
@@ -268,7 +282,7 @@ export default function AdminChristmasEvePage() {
       while (offset !== null) {
         const res: Response = await fetch("/api/admin/christmas-eve/mail", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: all ? "all" : "day", branch, offset, subject: mailSubject, message: mailMessage }),
+          body: JSON.stringify({ scope: all ? "all" : "day", date: night, branch, offset, subject: mailSubject, message: mailMessage }),
         });
         const d: { sent: number; failed: number; total: number; nextOffset: number | null; error?: string } = await res.json();
         if (!res.ok) {
@@ -289,14 +303,14 @@ export default function AdminChristmasEvePage() {
   async function askToConfirm(b?: Booking) {
     const prompt = b
       ? `Send ${b.name} the confirmation email now?`
-      : `Email all ${withEmail} guest${withEmail === 1 ? "" : "s"} ${who} a link to confirm they're coming on Christmas Eve?`;
+      : `Email all ${withEmail} guest${withEmail === 1 ? "" : "s"} booked ${who} a link to confirm they're coming?`;
     if (!confirm(prompt)) return;
     if (b) setConfirmingId(b.id); else setConfirming(true);
     setConfirmNote("");
     try {
       const res = await fetch("/api/admin/christmas-eve/confirm-request", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ branch, id: b?.id }),
+        body: JSON.stringify({ date: night, branch, id: b?.id }),
       });
       const d = await res.json();
       if (!res.ok) { setConfirmNote(d.error || "Could not send."); return; }
@@ -310,8 +324,8 @@ export default function AdminChristmasEvePage() {
   return (
     <OwnLayout>
       <PageHead
-        title="Christmas Eve"
-        subtitle={`${prettyDate || "Christmas Eve"} · Cricklewood and Streatham Hill${hours ? ` · ${hours}` : ""}`}
+        title="Christmas Eve Feast"
+        subtitle={`${prettyDate || "23 & 24 December"} · Cricklewood and Streatham Hill${hours ? ` · ${hours}` : ""}`}
         actions={
           <>
             <div
@@ -329,6 +343,18 @@ export default function AdminChristmasEvePage() {
               >
                 <span className={`absolute left-[3px] top-[3px] h-6 w-6 rounded-full bg-sand-50 shadow transition-transform ${bookingsOpen ? "translate-x-[22px]" : ""}`} />
               </button>
+            </div>
+            <div className={gseg} role="group" aria-label="Choose a night">
+              {[{ date: "", label: "Both nights" }, ...dates.map((d) => ({ date: d.date, label: shortNight(d.date).replace(/ \w+$/, "") }))].map((t) => (
+                <button
+                  key={t.date || "both"}
+                  onClick={() => setNight(t.date)}
+                  aria-pressed={night === t.date}
+                  className={`${gsegBtn} ${night === t.date ? "bg-sand-50 font-normal text-stone-900" : "text-white hover:bg-white/10"}`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
             <div className={gseg} role="group" aria-label="Choose a branch">
               {BRANCH_TABS.map((t) => (
@@ -413,6 +439,7 @@ export default function AdminChristmasEvePage() {
                           )}
                         </div>
                         <div className="shrink-0 text-right">
+                          <div className="text-xs text-stone-500">{shortNight(b.date)}</div>
                           <div className="font-medium tabular-nums">{b.arrivalTime}</div>
                           <div className="mt-0.5 inline-flex items-center gap-1 text-sm">
                             <Users className="h-4 w-4 text-stone-500" strokeWidth={1.5} />
@@ -441,7 +468,7 @@ export default function AdminChristmasEvePage() {
                     <thead>
                       <tr>
                         <th>Guest</th>
-                        <th>Arrives · booked</th>
+                        <th>Night · arrives</th>
                         <th>Party</th>
                         <th>Branch</th>
                         <th>Heard</th>
@@ -458,8 +485,8 @@ export default function AdminChristmasEvePage() {
                             {b.phone && <div className="text-xs text-stone-500">{b.phone}</div>}
                           </td>
                           <td className="whitespace-nowrap">
-                            <div className="font-medium tabular-nums">{b.arrivalTime}</div>
-                            <div className="text-xs text-stone-500">{fmt(b.createdAt)}</div>
+                            <div className="font-medium tabular-nums">{shortNight(b.date)} · {b.arrivalTime}</div>
+                            <div className="text-xs text-stone-500">Booked {fmt(b.createdAt)}</div>
                           </td>
                           <td>
                             <span className="inline-flex items-center gap-1">
@@ -497,15 +524,15 @@ export default function AdminChristmasEvePage() {
           {mailOpen && (
             <EmailEveryonePanel
               className="order-first lg:order-none"
-              dayLabel={branch ? `Christmas Eve, ${branchLabel}` : "Christmas Eve"}
+              dayLabel={`${night ? shortNight(night) : "both nights"}${branch ? `, ${branchLabel}` : ""}`}
               withEmail={withEmail}
               allCount={allCount}
               scope={mailScope}
               onScope={setMailScope}
               scopeHelp={
                 mailScope === "day"
-                  ? `Goes to the ${withEmail} guest${withEmail === 1 ? "" : "s"} booked for Christmas Eve ${who} with an email. Cancelled bookings are left out.`
-                  : "One email each to everyone who has been to the Sunday Feast or the Sunday Buffet. Anyone already booked for Christmas Eve, and anyone who unsubscribed, is left out."
+                  ? `Goes to the ${withEmail} guest${withEmail === 1 ? "" : "s"} booked ${who} with an email. Cancelled bookings are left out.`
+                  : "One email each to everyone who has been to the Sunday Feast or the Sunday Buffet. Anyone already booked for the Christmas Eve Feast, and anyone who unsubscribed, is left out."
               }
               templates={mailTemplates}
               onLoadTemplate={(t) => { setMailSubject(t.subject); setMailMessage(t.body); setMailNote(`Loaded "${t.name}".`); }}
@@ -524,39 +551,47 @@ export default function AdminChristmasEvePage() {
           )}
 
           <Sheet label="Spaces and heard about us" className="p-[18px]">
-            {/* The most covers each branch takes */}
+            {/* The most people each branch takes, night by night */}
             <h2 className="font-outfit text-[17px] font-normal tracking-tight">Spaces</h2>
-            <div className="mt-2">
-              {branches.map((b) => (
-                <div key={b.branch} className="border-t border-sand-200 py-3 text-[13px]">
-                  <div className="flex items-center gap-2">
-                    <span className="whitespace-nowrap text-[15px]">{b.name}</span>
-                    {b.soldOut ? <Tag tone="bad">Full</Tag> : <Tag tone="ok">Open</Tag>}
-                    <span className="ml-auto whitespace-nowrap text-xs text-stone-500">
-                      {b.booked} booked{b.capacity !== null ? ` of ${b.capacity}` : ""}
-                    </span>
-                  </div>
-                  <label className="mt-2.5 flex h-9 w-fit items-center gap-1.5 rounded-full border border-sand-300 bg-sand-100 pl-3 pr-1 text-xs text-stone-500 focus-within:border-stone-500 focus-within:bg-sand-50">
-                    Max
-                    <input
-                      key={`${b.branch}-${b.capacity}`}
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      defaultValue={b.capacity ?? ""}
-                      placeholder="No limit"
-                      aria-label={`Most people at ${b.name}`}
-                      onBlur={(e) => saveCapacity(b.branch, e.target.value, b.capacity)}
-                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                      className="h-7 w-[64px] bg-transparent text-[13px] text-stone-900 outline-none placeholder:text-stone-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    {savingCap === b.branch && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />}
-                  </label>
+            {nights.map((n) => (
+              <div key={n.date} className="mt-3">
+                <div className="flex items-center gap-2 text-[13px] font-medium">
+                  {n.prettyDate}
+                  {n.over && <Tag tone="off">Passed</Tag>}
                 </div>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-stone-500">
-              {capNote || "The most people each branch takes. When it's reached, that branch shows Sold out. Leave it empty for no limit."}
+                {n.branches.map((b) => {
+                  const k = `${n.date}|${b.branch}`;
+                  return (
+                    <div key={k} className="mt-2 flex items-center gap-2 border-t border-sand-200 pt-2.5 text-[13px]">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{b.name}</span>
+                        <span className="block text-xs text-stone-500">
+                          {b.booked} booked{b.capacity !== null ? ` of ${b.capacity}` : ""}{b.soldOut ? " · full" : ""}
+                        </span>
+                      </span>
+                      <label className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-sand-300 bg-sand-100 pl-3 pr-1 text-xs text-stone-500 focus-within:border-stone-500 focus-within:bg-sand-50">
+                        Max
+                        <input
+                          key={`${k}-${b.capacity}`}
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          defaultValue={b.capacity ?? ""}
+                          placeholder="No limit"
+                          aria-label={`Most people at ${b.name} on ${n.prettyDate}`}
+                          onBlur={(e) => saveCapacity(n.date, b.branch, e.target.value, b.capacity)}
+                          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                          className="h-7 w-[64px] bg-transparent text-[13px] text-stone-900 outline-none placeholder:text-stone-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        {savingCap === k && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />}
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            <p className="mt-3 text-xs text-stone-500">
+              {capNote || "The most people each branch takes on each night. When it's reached, that branch shows Sold out for that night. Leave it empty for no limit."}
             </p>
 
             {summary.reservations > 0 && (

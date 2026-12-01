@@ -4,10 +4,11 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { HEARD_FROM_OPTIONS } from "@/lib/heard-from";
 
 type BranchOption = { branch: string; name: string; address: string; spotsLeft: number | null; soldOut: boolean };
+type NightOption = { date: string; prettyDate: string; soldOut: boolean; branches: BranchOption[] };
 type Avail = {
-  date: string; prettyDate: string; price: number; minParty?: number; maxParty?: number;
-  arrivalSlots?: string[]; branches?: BranchOption[]; allSoldOut?: boolean;
-  /** False when an admin has switched Christmas Eve bookings off, or the night has passed. */
+  datesLabel?: string; price: number; minParty?: number; maxParty?: number;
+  arrivalSlots?: string[]; nights?: NightOption[]; allSoldOut?: boolean;
+  /** False when an admin has switched Christmas Eve bookings off, or every night has passed. */
   bookingsOpen?: boolean;
   over?: boolean;
 };
@@ -18,6 +19,10 @@ type Result = {
 // Fallback only; the server sends the real list (ARRIVAL_SLOTS in src/lib/christmas-eve.ts).
 const ARRIVAL_SLOTS = ["17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"];
 const PHONES: Record<string, string> = { cricklewood: "020 3904 6977", streatham: "020 8213 6357" };
+const DEFAULT_BRANCHES: BranchOption[] = [
+  { branch: "cricklewood", name: "Cricklewood", address: "", spotsLeft: null, soldOut: false },
+  { branch: "streatham", name: "Streatham Hill", address: "", spotsLeft: null, soldOut: false },
+];
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 type TurnstileApi = {
@@ -33,6 +38,7 @@ export function ChristmasBooking() {
   const [partySize, setPartySize] = useState(2);
   const [arrivalTime, setArrivalTime] = useState("");
   const [heardFrom, setHeardFrom] = useState(""); // optional, for analytics
+  const [date, setDate] = useState("");
   const [branch, setBranch] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
   // "popup" when they came from the website pop-up (?src=popup), so admin can count what it brings in.
@@ -86,7 +92,9 @@ export function ChristmasBooking() {
       const res = await fetch("/api/christmas-eve");
       const d: Avail = await res.json();
       setAvail(d);
-      // No branch is picked for them: guests choose Cricklewood or Streatham Hill themselves.
+      // Guests choose the night and the branch themselves; only when one night is left is it picked for them.
+      const open = (d.nights || []).filter((n) => !n.soldOut);
+      if (open.length === 1) setDate((cur) => cur || open[0].date);
     } catch {
       /* ignore */
     }
@@ -95,8 +103,9 @@ export function ChristmasBooking() {
   useEffect(() => { loadAvail(); }, [loadAvail]);
 
   function validate(): string | null {
+    if (!date) return "Please choose a night";
     if (!branch) return "Please choose Cricklewood or Streatham Hill";
-    if (avail?.branches?.find((b) => b.branch === branch)?.soldOut) return "That branch is fully booked, please pick the other one";
+    if (night?.branches.find((b) => b.branch === branch)?.soldOut) return "That branch is fully booked that night, please pick another";
     if (!name.trim()) return "Please enter your name";
     if (!phone.trim()) return "Please enter your phone number";
     if ((phone.match(/\d/g) || []).length < 7) return "Please enter a valid phone number";
@@ -116,7 +125,7 @@ export function ChristmasBooking() {
       const res = await fetch("/api/christmas-eve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone, partySize, arrivalTime, heardFrom, source, branch, website, turnstileToken: token }),
+        body: JSON.stringify({ name, email, phone, partySize, arrivalTime, heardFrom, source, date, branch, website, turnstileToken: token }),
       });
       const d = await res.json();
       if (!res.ok) {
@@ -132,7 +141,9 @@ export function ChristmasBooking() {
     }
   }
 
-  const branchOptions = avail?.branches ?? [];
+  const nights = avail?.nights ?? [];
+  const night = nights.find((n) => n.date === date) ?? null;
+  const branchOptions = night?.branches ?? DEFAULT_BRANCHES;
   const selected = branchOptions.find((b) => b.branch === branch) ?? null;
   const allSoldOut = !!avail?.allSoldOut;
   const phone0 = PHONES[branch] || PHONES.cricklewood;
@@ -158,7 +169,7 @@ export function ChristmasBooking() {
         </div>
         <p className="mt-6 text-xs text-stone-500">A confirmation is on its way to your inbox.</p>
         <button
-          onClick={() => { setResult(null); setName(""); setEmail(""); setPhone(""); setPartySize(2); setArrivalTime(""); setHeardFrom(""); setBranch(""); }}
+          onClick={() => { setResult(null); setName(""); setEmail(""); setPhone(""); setPartySize(2); setArrivalTime(""); setHeardFrom(""); setBranch(""); setDate(""); }}
           className="mt-6 text-sm text-gold-300 hover:text-gold-200 transition"
         >
           Book another table
@@ -174,7 +185,7 @@ export function ChristmasBooking() {
         <div className="absolute top-0 left-7 h-px w-12 bg-gradient-to-r from-gold-300/60 to-transparent" />
         <p className="text-[11px] uppercase tracking-[0.2em] text-gold-300/70 mb-4">Reserve your table</p>
         <div className="px-4 py-5 rounded-xl border border-red-500/30 bg-red-500/[0.07] text-center">
-          <p className="text-base font-semibold text-red-300">{avail.over ? "Christmas Eve bookings have closed" : "Bookings closed"}</p>
+          <p className="text-base font-semibold text-red-300">{avail.over ? "Christmas Eve Feast bookings have closed" : "Bookings closed"}</p>
         </div>
       </div>
     );
@@ -186,7 +197,7 @@ export function ChristmasBooking() {
 
       <div className="pb-4 mb-4 border-b border-white/[0.08]">
         <p className="text-[11px] uppercase tracking-[0.2em] text-gold-300/70 mb-1">Reserve your table</p>
-        <p className="text-lg font-semibold text-white">{avail?.prettyDate || "Thursday 24 December"}</p>
+        <p className="text-lg font-semibold text-white">{night?.prettyDate || avail?.datesLabel || "23 & 24 December"}</p>
         <p className="text-[13px] text-stone-500 mt-0.5">
           £{avail?.price ?? 30} per person{selected ? ` · ${selected.name}` : ""}
         </p>
@@ -200,13 +211,45 @@ export function ChristmasBooking() {
       )}
 
       <div className="space-y-2.5">
+        {nights.length > 0 && (
+          <div className="px-4 py-3 bg-black/40 border border-white/[0.09] rounded-xl">
+            <span className="block mb-2.5 text-sm text-stone-400">Which night?</span>
+            <div className={`grid gap-2 ${nights.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+              {nights.map((n) => {
+                const on = date === n.date;
+                const [weekday, ...rest] = n.prettyDate.split(" ");
+                return (
+                  <button
+                    key={n.date}
+                    type="button"
+                    disabled={n.soldOut}
+                    aria-pressed={on}
+                    onClick={() => { setDate(n.date); setError(""); }}
+                    className={`px-3 py-2 rounded-lg text-[13px] font-semibold border transition leading-tight ${
+                      n.soldOut
+                        ? "border-white/[0.06] text-stone-600 cursor-not-allowed"
+                        : on
+                          ? "bg-gold-300 text-black border-gold-300"
+                          : "bg-transparent text-stone-300 border-white/15 hover:border-white/30"
+                    }`}
+                  >
+                    <span className={n.soldOut ? "line-through" : ""}>{rest.join(" ")}</span>
+                    {n.soldOut ? (
+                      <span className="block mt-0.5 text-[10px] font-bold uppercase tracking-wider text-red-400">Sold out</span>
+                    ) : (
+                      <span className={`block mt-0.5 text-[11px] font-medium ${on ? "text-black/60" : "text-stone-500"}`}>{weekday}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="px-4 py-3 bg-black/40 border border-white/[0.09] rounded-xl">
           <span className="block mb-2.5 text-sm text-stone-400">Which branch?</span>
           <div className="grid grid-cols-2 gap-2">
-            {(branchOptions.length ? branchOptions : [
-              { branch: "cricklewood", name: "Cricklewood", address: "", spotsLeft: null, soldOut: false },
-              { branch: "streatham", name: "Streatham Hill", address: "", spotsLeft: null, soldOut: false },
-            ]).map((b) => {
+            {branchOptions.map((b) => {
               const on = branch === b.branch;
               const low = !b.soldOut && b.spotsLeft !== null && b.spotsLeft <= 10;
               return (
