@@ -98,11 +98,11 @@ export default function ChristmasEvePage() {
             <section className={`${card} overflow-hidden sm:grid sm:grid-cols-[0.95fr_1.05fr]`}>
               <div className="relative aspect-[16/10] sm:aspect-auto sm:min-h-[340px]">
                 <Image
-                  src="/feast/oct-14.webp"
-                  alt="The whole feast laid out on one table"
+                  src="/christmas/deal.webp"
+                  alt="Whole rotisserie chicken with salad and a bowl of fried plantain"
                   fill
                   sizes="(min-width: 1024px) 320px, (min-width: 640px) 45vw, 100vw"
-                  className="object-cover"
+                  className="object-cover object-[center_40%]"
                 />
               </div>
               <div className="p-7 sm:p-9">
