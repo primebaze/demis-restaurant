@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * Seeded on first read so a fresh database comes up with the wording already in
  * place; after that the admin owns them and nothing here overwrites an edit.
  *
- * {name} becomes the recipient's first name. {buffet} and {feast} become
+ * {name} becomes the recipient's first name. {buffet}, {feast} and {xmas} become
  * tracked links to those pages, so clicks are attributable to the person who
  * received the email while the public pages stay uncounted.
  */
@@ -264,6 +264,48 @@ Tell us how many of you there are when you book and we'll keep a table that fits
 If it's a bigger group, reply to this email and we'll help you sort it out.`,
   },
 
+  // ── Christmas Eve screen. No greeting or sign-off: the Christmas Eve route wraps
+  // these in "Hi <name>," and "Thanks, Demi's Restaurant". {xmas} becomes a tracked
+  // link to the booking page.
+  {
+    key: "xmas-invite",
+    name: "Invite for Christmas Eve",
+    scope: "xmas",
+    sortOrder: 1,
+    subject: "Spend Christmas Eve with us",
+    body: `We're doing a Christmas Eve Feast this year, at both Cricklewood and Streatham Hill, and we'd love you to join us.
+
+It's three courses to share: puff puff, meat pie and fish roll, then pepper soup, moi moi and house salad, then a whole rotisserie chicken and whole grilled fish with party jollof and plantain. Plus a winter warmer each. £30 per person, from 5pm to 10pm.
+
+Tables are for two or more, and it's free to reserve. You pay on the night: {xmas}
+
+Hope to see you there.`,
+  },
+  {
+    key: "xmas-see-you",
+    name: "See you on Christmas Eve",
+    scope: "xmas",
+    sortOrder: 2,
+    subject: "See you on Christmas Eve",
+    body: `Just a quick note to say we're looking forward to having you with us on Christmas Eve.
+
+We serve from 5pm to 10pm. Everything comes to the table to share, so come hungry.
+
+If your plans change or you need to move your table, just reply to this email and we'll sort it out.`,
+  },
+  {
+    key: "xmas-thank-you",
+    name: "Thank you",
+    scope: "xmas",
+    sortOrder: 3,
+    subject: "Thank you for spending Christmas Eve with us",
+    body: `Thank you for spending Christmas Eve with us. It was really special to have you there.
+
+If there was a dish you loved, or anything we could do better, just reply and let us know. We read every reply.
+
+Merry Christmas from all of us at Demi's.`,
+  },
+
   // ── Single-guest emails (dashboard "Email guest" and the Guests page). The
   // guest route sends the text exactly as written, so these carry their own
   // greeting and sign-off.
@@ -385,7 +427,7 @@ async function ensureSeeded() {
   });
 }
 
-/** GET ?scope=blast|buffet|bookings|feast|guest — saved templates for one screen. */
+/** GET ?scope=blast|buffet|bookings|feast|xmas|guest — saved templates for one screen. */
 export async function GET(req: Request) {
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -409,7 +451,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Name, subject and message are all required" }, { status: 400 });
   }
 
-  const where = scope === "buffet" || scope === "bookings" || scope === "feast" || scope === "guest" ? scope : "blast";
+  const where = scope === "buffet" || scope === "bookings" || scope === "feast" || scope === "xmas" || scope === "guest" ? scope : "blast";
   const slug =
     String(name)
       .toLowerCase()

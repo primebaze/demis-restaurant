@@ -330,6 +330,22 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
             <span className="h-px flex-1 bg-white/[0.08]" />
           </div>
 
+          {/* Christmas Eve shortcut */}
+          <a
+            href="/christmas-eve"
+            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl border border-white/[0.06] bg-ink-700 hover:border-gold-300/30 hover:bg-ink-600 transition-all"
+          >
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <p className="text-[10px] uppercase tracking-widest text-stone-500 font-semibold">Thursday 24 December</p>
+                <span className="rounded-full bg-gold-300 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ink-900">New</span>
+              </div>
+              <h3 className="text-lg font-bold text-white">Christmas Eve Feast</h3>
+              <p className="text-sm text-stone-400 mt-1">Three courses to share, £30pp. Cricklewood or Streatham Hill.</p>
+            </div>
+            <span className="text-stone-500 text-xl group-hover:text-gold-300 group-hover:translate-x-0.5 transition-all">→</span>
+          </a>
+
           {/* Sunday buffet shortcut */}
           <a
             href="/sunday-buffet"

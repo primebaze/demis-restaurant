@@ -483,6 +483,32 @@ model SaturdayBrunchBooking {
   @@index([confirmToken])
 }
 
+// ─── CHRISTMAS EVE (both branches) ───
+/// A table for Christmas Eve. Settings (date, price, hours) are in src/lib/christmas-eve.ts.
+model ChristmasEveBooking {
+  id            String    @id @default(cuid())
+  date          String // the night, "2026-12-24", so next year's bookings sit apart
+  branch        String // cricklewood | streatham
+  name          String
+  email         String    @default("")
+  phone         String    @default("")
+  partySize     Int       @default(2)
+  arrivalTime   String    @default("")
+  pricePerHead  Int       @default(0) // £ per head at the time of booking
+  heardFrom     String    @default("") // optional: instagram | facebook | tiktok | friend
+  source        String    @default("") // how they reached the form, e.g. "popup"; "" = anything else
+  ip            String    @default("")
+  status        String    @default("booked") // booked, arrived, cancelled
+  confirmToken  String    @default("") // for the "are you still coming?" link
+  confirmSentAt DateTime?
+  confirmedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([date, branch])
+  @@index([date, email])
+  @@index([confirmToken])
+}
+
 /**
  * Per-Saturday availability settings. A row only exists once a date is configured.
  */

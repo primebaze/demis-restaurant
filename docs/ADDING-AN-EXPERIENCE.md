@@ -104,6 +104,32 @@ Copy the feast's pieces rather than sharing them, so the two can differ:
 
 ---
 
+## Christmas Eve (one night, both branches)
+
+Christmas Eve is a one-off: one date, guests pick Cricklewood or Streatham Hill, the
+Sunday Feast menu, reserve free and pay on the night. Built as Option B, with its own pieces:
+
+| Part | File |
+|---|---|
+| **Settings: date, branches, price, hours, party size** | `src/lib/christmas-eve.ts` |
+| Bookings on/off and the most people per branch (database) | `src/lib/christmas-eve-settings.ts` |
+| Public page and form | `src/app/christmas-eve/page.tsx`, `ChristmasBooking.tsx` |
+| "Are you still coming?" page | `src/app/christmas-eve/confirm/` |
+| Booking API, emails, calendar invite | `src/app/api/christmas-eve/route.ts` |
+| Admin page | `src/app/admin/christmas-eve/page.tsx`, `src/app/api/admin/christmas-eve/` |
+| Database table | `ChristmasEveBooking` in `prisma/schema.prisma` |
+| Hero photo | `public/christmas/hero.webp` |
+
+- Bookings close by themselves after the last arrival time on the night.
+- Email everyone can reach booked guests (one branch or both), or every past Sunday Feast
+  and Sunday Buffet guest (one email each; anyone already booked or unsubscribed is left out).
+  `{xmas}` in a message becomes a tracked booking link (Email Blast too).
+- **Next year:** change `XMAS_DATE` (and the weekday on the Book a Table card and Events page).
+  Settings and bookings are keyed by date, so the new year starts clean.
+- One copy to keep in step: `ARRIVAL_SLOTS` in `ChristmasBooking.tsx` (the test checks it).
+
+---
+
 ## Going live
 
 The GitHub repo is private and Vercel is on the Hobby plan, so a push alone shows

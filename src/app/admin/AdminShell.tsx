@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarCheck, CalendarDays, ChefHat, ClipboardCheck, Clock, DoorOpen, Drumstick, LayoutGrid,
-  LogOut, Menu, MailCheck, Megaphone, MousePointerClick, Settings2, Soup, Users, UtensilsCrossed, Video, ArrowUpRight,
+  Gift, LogOut, Menu, MailCheck, Megaphone, MousePointerClick, Settings2, Soup, Users, UtensilsCrossed, Video, ArrowUpRight,
   type LucideIcon,
 } from "lucide-react";
 import { BottomSheet, PageHead } from "@/components/admin/ui";
@@ -21,6 +21,7 @@ const TOP: Item[] = [
   { href: "/admin/buffet", label: "Buffet", icon: ChefHat },
   { href: "/admin/sunday-buffet", label: "Sunday Buffet", icon: Soup },
   { href: "/admin/saturday-brunch", label: "Sunday Feast", icon: Drumstick },
+  { href: "/admin/christmas-eve", label: "Christmas Eve", icon: Gift },
   { href: "/admin/guests", label: "Guests", icon: Users },
   { href: "/admin/mailing", label: "Email Blast", icon: Megaphone },
   { href: "/admin/link-clicks", label: "Link Clicks", icon: MousePointerClick },
@@ -73,6 +74,7 @@ const TITLES: { match: (p: string) => boolean; title: string; subtitle?: string 
   { match: (p) => p === "/admin/buffet" || p.startsWith("/admin/buffet/"), title: "Buffet bookings", subtitle: "Group buffets at Cricklewood and Streatham Hill" },
   { match: (p) => p.startsWith("/admin/sunday-buffet"), title: "Sunday Buffet", subtitle: "Streatham Hill · 12.30pm to 4pm" },
   { match: (p) => p.startsWith("/admin/saturday-brunch"), title: "Sunday Feast", subtitle: "Cricklewood · 1.30pm to 6pm" },
+  { match: (p) => p.startsWith("/admin/christmas-eve"), title: "Christmas Eve", subtitle: "Cricklewood and Streatham Hill · 5pm to 10pm" },
   { match: (p) => p.startsWith("/admin/checkins") || p.startsWith("/admin/brunch-checkins"), title: "Check-ins", subtitle: "Who came through the door, numbered as they arrive" },
   { match: (p) => p === "/admin/guests/import", title: "Import guests" },
   { match: (p) => /^\/admin\/guests\/[^/]+$/.test(p), title: "Guest" },

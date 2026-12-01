@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 
 export const metadata: Metadata = {
   title: "Events | Demi's Restaurant",
@@ -43,6 +44,48 @@ export default function EventsPage() {
           <p className="mt-4 text-sm sm:text-base lg:text-lg text-white/60 max-w-md lg:max-w-lg">
             Live music, celebrations, and unforgettable nights out.
           </p>
+        </div>
+      </section>
+
+      {/* ─── CHRISTMAS EVE ─── */}
+      <section className="pt-16 sm:pt-24">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="mb-8">
+            <p className="section-label">This Christmas</p>
+            <h2 className="mt-3 heading-lg">Christmas Eve at Demi&apos;s.</h2>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-white/[0.06] bg-ink-800 sm:grid sm:grid-cols-[0.8fr_1.2fr]">
+            <div className="relative aspect-[4/5] sm:aspect-auto sm:min-h-[380px]">
+              <Image
+                src="/christmas/hero.webp"
+                alt="A Christmas Eve table at Demi's: rotisserie chicken, jollof rice, pepper soup and grilled fish"
+                fill
+                sizes="(min-width: 640px) 40vw, 100vw"
+                className="object-cover object-[center_30%]"
+              />
+            </div>
+            <div className="p-8 sm:p-10">
+              <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-300">Thursday 24 December</p>
+              <p className="text-xs text-stone-500">5 PM &ndash; 10 PM</p>
+              <h3 className="mt-5 text-2xl font-bold text-white">Christmas Eve Feast</h3>
+              <p className="mt-1 text-sm font-semibold text-gold-300">£30 per person</p>
+              <p className="mt-3 text-sm text-stone-400 leading-relaxed">
+                Puff puff, meat pie and fish roll, then pepper soup, moi moi and house salad, then a
+                whole rotisserie chicken and whole grilled fish with smoky party jollof rice and sweet
+                fried plantain. All to share, with one winter warmer drink each.
+              </p>
+              <a
+                href="/christmas-eve"
+                className="mt-4 inline-flex items-center gap-2 rounded-full bg-gold-300 px-6 py-2.5 text-xs font-bold text-ink-900 hover:bg-gold-200 transition-all"
+              >
+                Book a Table &rarr;
+              </a>
+              <div className="mt-5 flex items-center gap-4">
+                <span className="inline-flex items-center rounded-full bg-gold-300/10 px-3 py-1 text-xs font-medium text-gold-300">Cricklewood</span>
+                <span className="inline-flex items-center rounded-full bg-gold-300/10 px-3 py-1 text-xs font-medium text-gold-300">Streatham Hill</span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 

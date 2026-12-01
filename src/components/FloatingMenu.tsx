@@ -21,6 +21,7 @@ const MOBILE_LINKS: NavLink[] = [
   { label: "Book a Table", href: "/booking" },
   { label: "Sunday Buffet", href: "/sunday-buffet" },
   { label: "Sunday Feast", href: "/sunday-feast" },
+  { label: "Christmas Eve", href: "/christmas-eve" },
   { label: "Menu", href: "/menu" },
   { label: "Drinks", href: "/drinks" },
   { label: "Set Menu", href: "/set-menu" },

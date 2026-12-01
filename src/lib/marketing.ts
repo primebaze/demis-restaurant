@@ -128,6 +128,7 @@ export function trackedSiteUrl(path: string, campaign: string, email: string): s
 const SITE_PLACEHOLDER_LINKS: Record<string, { path: string; label: string }> = {
   buffet: { path: "/sunday-buffet", label: "book your place" },
   feast: { path: "/sunday-feast", label: "reserve a table" },
+  xmas: { path: "/christmas-eve", label: "book your Christmas Eve table" },
   // The Saturday brunch became the Sunday Feast; old saved emails using {brunch} still work.
   brunch: { path: "/sunday-feast", label: "reserve a table" },
 };
@@ -156,7 +157,7 @@ export function injectTrackedLinks(html: string, email: string, campaign = "blas
 
   // {buffet} / {feast} point at our own public pages, so they go through /r to
   // become attributable. The pages themselves stay untracked.
-  out = out.replace(/\{\{?\s*(buffet|feast|brunch)\s*\}?\}/gi, (_whole, key: string) => {
+  out = out.replace(/\{\{?\s*(buffet|feast|brunch|xmas)\s*\}?\}/gi, (_whole, key: string) => {
     const link = SITE_PLACEHOLDER_LINKS[key.toLowerCase()];
     return anchor(trackedSiteUrl(link.path, campaign, email), link.label);
   });

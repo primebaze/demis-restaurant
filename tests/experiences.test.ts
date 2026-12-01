@@ -15,6 +15,7 @@ import {
   FEAST_MIN_PARTY, FEAST_MAX_PARTY, upcomingFeastDate, upcomingFeastDates,
   packagePrice, packageLabel,
 } from "../src/lib/saturday-brunch";
+import * as xmas from "../src/lib/christmas-eve";
 
 const ROOT = path.join(__dirname, "..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -126,4 +127,60 @@ test("no Saturday or brunch wording is left where guests see it", () => {
   const emailText = (api.match(/function (adminEmailHtml|guestEmailHtml)[\s\S]*?\n}\n/g) || []).join("\n");
   assert.ok(emailText.length > 0, "couldn't find the email templates");
   assert.doesNotMatch(emailText, /saturday|brunch/i, "the booking emails still mention Saturday or brunch");
+});
+
+// ── Christmas Eve (src/lib/christmas-eve.ts) ──
+
+
+test("Christmas Eve: booking form fallback times match the settings times", () => {
+  const m = read("src/app/christmas-eve/ChristmasBooking.tsx").match(/const ARRIVAL_SLOTS = \[([^\]]*)\]/);
+  assert.ok(m, "ARRIVAL_SLOTS not found in the Christmas Eve booking form");
+  assert.deepEqual(Array.from(m[1].matchAll(/"(\d\d:\d\d)"/g), (x) => x[1]), xmas.ARRIVAL_SLOTS);
+});
+
+test("Christmas Eve: arrival times are in order, on the half hour, and the last one closes bookings", () => {
+  const slots = xmas.ARRIVAL_SLOTS;
+  assert.deepEqual(slots, [...slots].sort(), "arrival times are out of order");
+  for (const t of slots) assert.match(t, /^([01]\d|2[0-3]):(00|30)$/);
+  const [h, m] = slots[slots.length - 1].split(":").map(Number);
+  assert.equal(xmas.LAST_ARRIVAL_MIN, h * 60 + m, "LAST_ARRIVAL_MIN isn't the last arrival time");
+});
+
+test("Christmas Eve: the date is a 24 December and party sizes make sense", () => {
+  assert.match(xmas.XMAS_DATE, /^\d{4}-12-24$/);
+  assert.ok(xmas.XMAS_MIN_PARTY >= 1 && xmas.XMAS_MAX_PARTY >= xmas.XMAS_MIN_PARTY);
+  assert.ok(xmas.XMAS_PRICE > 0);
+});
+
+test("Christmas Eve: bookings close after the last arrival on the night (London time)", () => {
+  // London is on GMT in December, so UTC = local time.
+  const [h, m] = xmas.ARRIVAL_SLOTS[xmas.ARRIVAL_SLOTS.length - 1].split(":");
+  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T12:00:00Z`)), false);
+  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T${h}:${String(Number(m) - 1).padStart(2, "0")}:00Z`)), false);
+  assert.equal(xmas.xmasIsOver(new Date(`${xmas.XMAS_DATE}T${h}:${m}:00Z`)), true);
+  assert.equal(xmas.xmasIsOver(new Date("2026-12-01T09:00:00Z")), false);
+  assert.equal(xmas.xmasIsOver(new Date("2026-12-25T09:00:00Z")), true);
+});
+
+test("Christmas Eve: both branches are bookable", () => {
+  assert.deepEqual(Object.keys(xmas.XMAS_BRANCHES).sort(), ["cricklewood", "streatham"]);
+  assert.ok(xmas.isXmasBranch("cricklewood") && xmas.isXmasBranch("streatham") && !xmas.isXmasBranch("both"));
+});
+
+test("the site links to the Christmas Eve page", () => {
+  for (const file of ["src/components/FloatingMenu.tsx", "src/components/BookingWidget.tsx", "src/app/events/page.tsx", "src/app/sitemap.ts"]) {
+    assert.match(read(file), /\/christmas-eve/, `${file} doesn't link to /christmas-eve`);
+  }
+});
+
+test("Christmas Eve page and emails don't mention Sunday", () => {
+  const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+  // The page reuses the Sunday Feast photo slider, so its import path is allowed.
+  const page = strip(read("src/app/christmas-eve/page.tsx")).replace(/\.\.\/sunday-feast\/FeastSlider/g, "");
+  assert.doesNotMatch(page, /sunday/i, "the Christmas Eve page mentions Sunday");
+  assert.doesNotMatch(strip(read("src/app/christmas-eve/ChristmasBooking.tsx")), /sunday/i, "the booking form mentions Sunday");
+  const api = strip(read("src/app/api/christmas-eve/route.ts"));
+  const emailText = (api.match(/function (adminEmailHtml|guestEmailHtml)[\s\S]*?\n}\n/g) || []).join("\n");
+  assert.ok(emailText.length > 0, "couldn't find the Christmas Eve email templates");
+  assert.doesNotMatch(emailText, /sunday/i, "the Christmas Eve emails mention Sunday");
 });
