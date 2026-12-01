@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Check } from "lucide-react";
 import { ChristmasBooking } from "./ChristmasBooking";
-import { FeastSlider } from "../sunday-feast/FeastSlider";
 import { XMAS_PRICE, XMAS_START, XMAS_END, XMAS_BRANCHES, XMAS_DATE, prettyDate } from "@/lib/christmas-eve";
 
 export const metadata: Metadata = {
@@ -40,16 +39,6 @@ const WARMERS = [
 ];
 
 const DEAL_POINTS = ["Three courses to share", "Whole chicken and whole fish", "One winter warmer each"];
-
-// The table, shot by shot (the Sunday Feast photos: the same dishes).
-const SLIDES = [
-  { src: "/feast/oct-10.webp", alt: "Puff puff, moi moi and pepper sauce on the table", caption: "Puff puff & moi moi" },
-  { src: "/feast/oct-12.webp", alt: "Pepper soup, house salad, jollof rice and plantain", caption: "Pepper soup & party jollof" },
-  { src: "/feast/oct-20.webp", alt: "Whole rotisserie chicken on a bed of salad", caption: "Whole rotisserie chicken" },
-  { src: "/feast/oct-49.webp", alt: "Rotisserie chicken with jollof rice and fried plantain", caption: "Chicken, jollof & plantain" },
-  { src: "/feast/oct-11.webp", alt: "Rotisserie chicken in pepper sauce with moi moi on the side", caption: "Chicken in pepper sauce" },
-  { src: "/feast/oct-13.webp", alt: "House salad, jollof rice and fried plantain", caption: "House salad & jollof" },
-];
 
 const card = "rounded-2xl border border-white/[0.06] bg-ink-950";
 const label = "text-[11px] font-semibold tracking-[0.2em] uppercase text-gold-300/70";
@@ -102,10 +91,8 @@ export default function ChristmasEvePage() {
       </section>
 
       <div className="mx-auto max-w-6xl px-6 -mt-12 lg:mt-0 relative">
-        <FeastSlider photos={SLIDES} />
-
         {/* No items-start: the booking column must stretch to the row height, or the sticky card inside it has no travel. */}
-        <div className="mt-8 grid lg:grid-cols-[1fr_400px] gap-8 lg:gap-12">
+        <div className="grid lg:grid-cols-[1fr_400px] gap-8 lg:gap-12">
           <div className="space-y-8 order-2 lg:order-1">
             {/* The deal */}
             <section className={`${card} overflow-hidden sm:grid sm:grid-cols-[0.95fr_1.05fr]`}>

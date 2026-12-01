@@ -175,8 +175,7 @@ test("the site links to the Christmas Eve page", () => {
 
 test("Christmas Eve page and emails don't mention Sunday", () => {
   const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-  // The page reuses the Sunday Feast photo slider, so its import path is allowed.
-  const page = strip(read("src/app/christmas-eve/page.tsx")).replace(/\.\.\/sunday-feast\/FeastSlider/g, "");
+  const page = strip(read("src/app/christmas-eve/page.tsx"));
   assert.doesNotMatch(page, /sunday/i, "the Christmas Eve page mentions Sunday");
   assert.doesNotMatch(strip(read("src/app/christmas-eve/ChristmasBooking.tsx")), /sunday/i, "the booking form mentions Sunday");
   const api = strip(read("src/app/api/christmas-eve/route.ts"));
