@@ -156,21 +156,36 @@ export function ChristmasBooking() {
   // Confirmation
   if (result) {
     return (
-      <div ref={cardRef} className="scroll-mt-28 rounded-3xl border border-gold-300/30 bg-gradient-to-b from-gold-300/[0.06] to-white/[0.02] p-8 text-center">
-        <div className="mx-auto mb-4 w-14 h-14 rounded-full bg-gold-300/15 flex items-center justify-center">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#e3c07a" strokeWidth="2.5" className="w-7 h-7"><path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      // Flat card, same surface as the rest of the page: no tinted gradient or glow.
+      <div ref={cardRef} className="scroll-mt-28 rounded-3xl border border-white/[0.08] bg-ink-950 p-7 sm:p-8">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gold-300">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-5 w-5 text-ink-900" aria-hidden><path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </span>
+          <p className="text-2xl font-semibold text-white font-[family-name:var(--font-display)]">Table confirmed</p>
         </div>
-        <p className="text-2xl font-semibold text-white font-[family-name:var(--font-display)]">Table confirmed</p>
-        <div className="mt-5 pt-5 border-t border-white/10 text-sm text-stone-400 space-y-1.5">
-          <p className="text-white">{result.prettyDate}</p>
-          <p>{result.branchName} · party of {result.partySize} · arriving {result.arrivalTime}</p>
-          <p>Christmas Eve Feast · £{result.pricePerHead} per person, paid at the door</p>
-          <p>{result.address}</p>
-        </div>
-        <p className="mt-6 text-xs text-stone-500">A confirmation is on its way to your inbox.</p>
+
+        <dl className="mt-6 divide-y divide-white/[0.06] border-y border-white/[0.06] text-sm">
+          {[
+            ["Night", result.prettyDate],
+            ["Where", result.branchName],
+            ["Table", `Party of ${result.partySize}, arriving ${result.arrivalTime}`],
+            ["Price", `£${result.pricePerHead} per person`],
+          ].map(([k, v]) => (
+            <div key={k} className="flex items-baseline justify-between gap-4 py-3">
+              <dt className="text-stone-500">{k}</dt>
+              <dd className="text-right text-white">{v}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <p className="mt-4 text-[13px] leading-relaxed text-stone-400">
+          Pay on the night, at {result.address}.
+        </p>
+        <p className="mt-1 text-[13px] text-stone-500">A confirmation is on its way to your inbox.</p>
         <button
           onClick={() => { setResult(null); setName(""); setEmail(""); setPhone(""); setPartySize(2); setArrivalTime(""); setHeardFrom(""); setBranch(""); setDate(""); }}
-          className="mt-6 text-sm text-gold-300 hover:text-gold-200 transition"
+          className="mt-6 w-full rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white transition hover:border-white/30"
         >
           Book another table
         </button>
