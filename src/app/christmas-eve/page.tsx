@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { Check } from "lucide-react";
 import { ChristmasBooking } from "./ChristmasBooking";
+import { StickyBook } from "./StickyBook";
 import { XMAS_PRICE, XMAS_START, XMAS_END, XMAS_BRANCHES, XMAS_DATES_LABEL } from "@/lib/christmas-eve";
 
 export const metadata: Metadata = {
@@ -217,6 +218,8 @@ export default function ChristmasEvePage() {
           </a>
         </div>
       </div>
+
+      <StickyBook price={XMAS_PRICE} when={`${day.replace("December", "Dec")} · ${hours}`} />
     </div>
   );
 }
