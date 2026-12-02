@@ -22,11 +22,13 @@ export async function GET() {
       body: JSON.stringify({ ttl: 6 * 3600 }),
       signal: AbortSignal.timeout(6000),
     });
-    if (!res.ok) throw new Error(String(res.status));
+    if (!res.ok) throw new Error(`Cloudflare TURN said ${res.status}`);
     const data = await res.json();
     const servers = Array.isArray(data.iceServers) ? data.iceServers : data.iceServers ? [data.iceServers] : [];
     return NextResponse.json({ iceServers: [...STUN, ...servers], relay: true }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (e) {
+    // Without the relay, phones on mobile data or strict wifi often can't reach each other.
+    console.error(`[meet/ice] no relay: ${e instanceof Error ? e.message : e}`);
     return NextResponse.json({ iceServers: STUN, relay: false }, { headers: { "Cache-Control": "no-store" } });
   }
 }

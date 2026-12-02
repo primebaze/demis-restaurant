@@ -100,6 +100,28 @@ function useSpeaker(id: string) {
   const toggle = useCallback(() => setOn((v) => { try { sessionStorage.setItem(key, v ? "off" : "on"); } catch { /* private mode */ } return !v; }), [key]);
   return { on, toggle };
 }
+/** Not (yet) talking to this person: still connecting, dropped, or couldn't connect. */
+const notIn = (p: PeerView) => p.state !== "in";
+const STATE_LABEL: Record<PeerView["state"], string> = { in: "", connecting: "Connecting…", reconnecting: "Reconnecting", failed: "Can't connect" };
+const stateIcon = (p: PeerView) => (p.state === "failed" ? "warning" : "sync");
+
+/** Short notices in the call: "Mercy joined", "Mercy left". Shown for 4 seconds; flat, no glow. */
+function CallNotice({ notice, dark }: { notice: { id: number; text: string } | null; dark: boolean }) {
+  const [shown, setShown] = useState<{ id: number; text: string } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    setShown(notice);
+    const t = setTimeout(() => setShown((cur) => (cur?.id === notice.id ? null : cur)), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  if (!shown) return null;
+  return (
+    <div role="status" aria-live="polite" style={{ position: "fixed", left: "50%", top: "calc(env(safe-area-inset-top) + 74px)", transform: "translateX(-50%)", zIndex: 50, maxWidth: "calc(100vw - 32px)", padding: "10px 16px", borderRadius: 20, background: dark ? "#ffffff" : L.ink, color: dark ? D.bg : "#ffffff", fontSize: 14, fontWeight: 500, display: "flex", alignItems: "center", gap: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.25)" }}>
+      <Icon name="group" size={18} />{shown.text}
+    </div>
+  );
+}
+
 const hasVideo = (s: MediaStream | null) => !!s && s.getVideoTracks().some((t) => t.readyState === "live" && !t.muted);
 
 export default function CallPage({ id }: { id: string }) {
@@ -174,6 +196,7 @@ export default function CallPage({ id }: { id: string }) {
       <style>{`html,body{background:${call.status === "in" && !wide ? D.bg : L.page};overflow-x:clip}`}</style>
       {screen}
       {call.peers.map((p) => <Sound key={p.peerId} stream={p.stream} muted={!speaker.on} />)}
+      {call.status === "in" && <CallNotice notice={call.notice} dark={!wide} />}
     </>
   );
 }
@@ -409,9 +432,9 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
         <div style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 26, overflow: "hidden", background: "#2a1d14", outline: main?.speaking ? `3px solid ${L.orange}` : "none", outlineOffset: -3, display: "flex", alignItems: "center", justifyContent: "center" }}>
           {main ? (
             <>
-              {main.cam && hasVideo(main.stream) ? <Media stream={main.stream} /> : (() => { const c = personColour(main.clockinId); return <span style={{ width: 96, height: 96, borderRadius: "50%", background: c.bg, color: c.fg, fontSize: 38, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", opacity: main.state === "reconnecting" ? 0.5 : 1 }}>{initial(main.name)}</span>; })()}
+              {main.cam && hasVideo(main.stream) ? <Media stream={main.stream} /> : (() => { const c = personColour(main.clockinId); return <span style={{ width: 96, height: 96, borderRadius: "50%", background: c.bg, color: c.fg, fontSize: 38, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", opacity: notIn(main) ? 0.5 : 1 }}>{initial(main.name)}</span>; })()}
               <span style={{ ...glass, position: "absolute", left: 12, top: 12, height: 30, padding: "0 12px", borderRadius: 15, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500 }}>
-                <Icon name={main.state === "reconnecting" ? "sync" : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{main.state === "reconnecting" ? " · reconnecting" : ""}
+                <Icon name={notIn(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{notIn(main) ? ` · ${STATE_LABEL[main.state].toLowerCase()}` : ""}
               </span>
             </>
           ) : <p style={{ margin: 0, padding: 24, textAlign: "center", color: D.muted }}>You&rsquo;re in. Waiting for others to join…</p>}
@@ -429,8 +452,8 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
           <div role="list" aria-label="Also in the call" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
             {rest.map((p) => { const c = personColour(p.clockinId); return (
               <div role="listitem" key={p.peerId} style={{ position: "relative", height: 92, borderRadius: 18, overflow: "hidden", background: D.card, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `2px solid ${L.orange}` : "none", outlineOffset: -2 }}>
-                {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 42, height: 42, borderRadius: "50%", background: c.bg, color: c.fg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 600, opacity: p.state === "reconnecting" ? 0.5 : 1 }}>{initial(p.name)}</span>}
-                {p.state === "reconnecting" && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: "rgba(251,191,36,0.15)", color: "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name="sync" size={12} />Reconnecting</span>}
+                {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 42, height: 42, borderRadius: "50%", background: c.bg, color: c.fg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 600, opacity: notIn(p) ? 0.5 : 1 }}>{initial(p.name)}</span>}
+                {notIn(p) && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: p.state === "failed" ? "rgba(239,68,68,0.16)" : "rgba(251,191,36,0.15)", color: p.state === "failed" ? "#fca5a5" : "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name={stateIcon(p)} size={12} />{STATE_LABEL[p.state]}</span>}
                 {!p.mic && <Icon name="mic_off" size={16} style={{ position: "absolute", top: 8, right: 8, color: D.muted }} />}
                 <span style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontSize: 11, color: "#d4d4d4" }}>{firstName(p.name)}</span>
               </div>
@@ -481,8 +504,8 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
     const c = personColourLight(p.clockinId);
     return (
       <div key={p.peerId} style={{ gridColumn: big ? "span 2" : undefined, gridRow: big ? "span 2" : undefined, position: "relative", borderRadius: 18, overflow: "hidden", background: p.cam && hasVideo(p.stream) ? "#2a1d14" : `linear-gradient(160deg, ${c.bg}, ${c.bg}cc)`, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `3px solid ${L.orange}` : "none", outlineOffset: -3, minHeight: 0 }}>
-        {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 66, height: 66, borderRadius: "50%", background: c.fg, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 600, opacity: p.state === "reconnecting" ? 0.55 : 1 }}>{initial(p.name)}</span>}
-        {p.state === "reconnecting" && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name="sync" size={15} />Reconnecting</span>}
+        {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 66, height: 66, borderRadius: "50%", background: c.fg, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 600, opacity: notIn(p) ? 0.55 : 1 }}>{initial(p.name)}</span>}
+        {notIn(p) && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: p.state === "failed" ? "#b91c1c" : "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name={stateIcon(p)} size={15} />{STATE_LABEL[p.state]}</span>}
         {big && caption && <div style={{ ...glass, position: "absolute", left: "50%", bottom: 62, transform: "translateX(-50%)", maxWidth: "80%", padding: "8px 14px", borderRadius: 12, fontSize: 14, lineHeight: 1.4, textAlign: "center" }}><span style={{ fontWeight: 600 }}>{caption.name}:</span> {caption.text.length > 140 ? "…" + caption.text.slice(-140) : caption.text}</div>}
         <div style={{ position: "absolute", left: big ? 12 : 10, right: big ? 12 : 10, bottom: big ? 12 : 10, display: "flex", alignItems: "center", gap: big ? 8 : 6 }}>
           {(p.speaking || !p.mic) && <span role="img" aria-label={p.mic ? "Speaking" : "Muted"} style={{ ...glass, width: big ? 34 : 30, height: big ? 34 : 30, borderRadius: 17, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={p.mic ? "graphic_eq" : "mic_off"} size={big ? 18 : 16} /></span>}

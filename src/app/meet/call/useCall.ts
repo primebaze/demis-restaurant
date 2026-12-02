@@ -22,7 +22,8 @@ export type PeerView = {
   mic: boolean;
   cam: boolean;
   speaking: boolean;
-  state: "connecting" | "in" | "reconnecting";
+  /** connecting: never connected yet · in · reconnecting: was in, dropped · failed: couldn't connect at all */
+  state: "connecting" | "in" | "reconnecting" | "failed";
 };
 
 type Peer = PeerView & {
@@ -32,6 +33,15 @@ type Peer = PeerView & {
   ignoreOffer: boolean;
   pendingIce: RTCIceCandidateInit[];
   iceTimer: ReturnType<typeof setTimeout> | null;
+  /** Their connection details that arrived before their offer or answer: added once it's set. */
+  earlyIce: RTCIceCandidateInit[];
+  everIn: boolean;
+  /** When it dropped (or started), to give up on a peer that never comes back. */
+  since: number;
+  reported: boolean;
+  warned: boolean;
+  localTypes: Set<string>;
+  remoteTypes: Set<string>;
   level: (() => number) | null;
   audioSender: RTCRtpSender | null;
   videoSender: RTCRtpSender;
@@ -42,6 +52,11 @@ type Signal = { id: string; from: string; to: string; kind: string; data: Record
 
 const PIECE_MS = 30_000;
 const randomId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+const firstOf = (name: string) => name.trim().split(/\s+/)[0] || "Someone";
+/** "host", "srflx" (through the router), or "relay" (through the TURN relay). */
+const typeOf = (c: string) => / typ (\w+)/.exec(c)?.[1] || "?";
+const CONNECT_GIVE_UP_MS = 20_000; // never connected after this: retry and tell the user
+const DROP_AFTER_MS = 60_000; // reconnecting this long: take them off the screen
 
 async function post(url: string, body: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -82,6 +97,10 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
   const [startedAt, setStartedAt] = useState<number>(0);
   const [recording, setRecording] = useState(false);
   const [pending, setPending] = useState(0);
+  // A short on-screen notice: "Mercy joined", "Mercy left"…
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const say = useCallback((text: string) => setNotice({ id: Date.now() + Math.random(), text }), []);
+  const relayRef = useRef(false);
 
   const myPeer = useRef(`${me.id}-${randomId()}`);
   const startedAtRef = useRef(0);
@@ -109,6 +128,16 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
 
   const hello = useCallback(() => ({ name: me.name, clockinId: me.id, mic: micOn.current, cam: camOn.current }), [me.name, me.id]);
 
+  /** Tell the server what this phone saw when a connection couldn't be made (once per person). */
+  const report = useCallback((p: Peer, state: string) => {
+    if (p.reported) return;
+    p.reported = true;
+    post(base, {
+      action: "netlog", peer: firstOf(p.name), state,
+      local: Array.from(p.localTypes).join(","), remote: Array.from(p.remoteTypes).join(","), relay: relayRef.current,
+    }).catch(() => {});
+  }, [base]);
+
   /* ─── One connection per other device ─── */
 
   const makePeer = useCallback((peerId: string, info: { name?: string; clockinId?: number; mic?: boolean; cam?: boolean }) => {
@@ -119,6 +148,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       peerId, pc, clockinId: Number(info.clockinId) || Number(peerId.split("-")[0]) || 0, name: String(info.name || "Someone"),
       stream: null, mic: info.mic !== false, cam: !!info.cam, speaking: false, state: "connecting",
       polite: myPeer.current > peerId, makingOffer: false, ignoreOffer: false, pendingIce: [], iceTimer: null, level: null,
+      earlyIce: [], everIn: false, since: Date.now(), reported: false, warned: false, localTypes: new Set(), remoteTypes: new Set(),
       // Send our microphone, and a video slot that the camera button fills or empties.
       audioSender: audioTrack.current ? pc.addTrack(audioTrack.current, localStream.current) : (pc.addTransceiver("audio", { direction: "sendrecv", streams: [localStream.current] }).sender),
       videoSender: pc.addTransceiver("video", { direction: "sendrecv", streams: [localStream.current] }).sender,
@@ -130,6 +160,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
 
     pc.onicecandidate = ({ candidate }) => {
       if (!candidate) return;
+      p.localTypes.add(typeOf(candidate.candidate));
       p.pendingIce.push(candidate.toJSON());
       if (!p.iceTimer) p.iceTimer = setTimeout(() => { send(peerId, "ice", { candidates: p.pendingIce.splice(0) }); p.iceTimer = null; }, 250);
     };
@@ -151,13 +182,25 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      p.state = s === "connected" ? "in" : s === "disconnected" || s === "failed" ? "reconnecting" : p.state;
-      if (s === "failed") pc.restartIce();
+      if (s === "connected") {
+        if (!p.everIn) say(`${firstOf(p.name)} joined`);
+        else if (p.state === "reconnecting") say(`${firstOf(p.name)} is back`);
+        p.everIn = true;
+        p.state = "in";
+      } else if (s === "disconnected" || s === "failed") {
+        if (p.everIn) {
+          if (p.state === "in") { say(`${firstOf(p.name)}'s connection dropped. Reconnecting…`); p.since = Date.now(); }
+          p.state = "reconnecting";
+        } else if (s === "failed") {
+          p.state = "failed";
+        }
+        if (s === "failed") { report(p, s); pc.restartIce(); }
+      }
       publish();
     };
     publish();
     return p;
-  }, [send, hello, publish]);
+  }, [send, hello, publish, say, report]);
 
   const dropPeer = useCallback((peerId: string) => {
     const p = peersRef.current.get(peerId);
@@ -174,7 +217,11 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       makePeer(s.from, d); // the newcomer: our negotiation starts with an offer to them
       return;
     }
-    if (s.kind === "bye") return dropPeer(s.from);
+    if (s.kind === "bye") {
+      const gone = peersRef.current.get(s.from);
+      if (gone) say(`${firstOf(gone.name)} left`);
+      return dropPeer(s.from);
+    }
     if (s.kind === "ended") { leaveRef.current(); return; } // a manager ended it for everyone
     if (s.kind === "state") {
       const p = peersRef.current.get(s.from);
@@ -192,6 +239,8 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       if (p.ignoreOffer) return;
       try {
         await p.pc.setRemoteDescription(desc);
+        // Their details that came in early can be used now.
+        for (const c of p.earlyIce.splice(0)) await p.pc.addIceCandidate(c).catch(() => {});
         if (s.kind === "offer") {
           await p.pc.setLocalDescription();
           await send(s.from, "answer", { sdp: p.pc.localDescription, ...hello() });
@@ -204,10 +253,13 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       const p = peersRef.current.get(s.from);
       if (!p) return;
       for (const c of (d.candidates as RTCIceCandidateInit[]) || []) {
-        try { await p.pc.addIceCandidate(c); } catch { if (!p.ignoreOffer) { /* arrives before the offer; harmless */ } }
+        if (c.candidate) p.remoteTypes.add(typeOf(c.candidate));
+        // Arrived before their offer or answer: keep it for when that's set, rather than lose it.
+        if (!p.pc.remoteDescription) { p.earlyIce.push(c); continue; }
+        try { await p.pc.addIceCandidate(c); } catch { /* from an offer we ignored; harmless */ }
       }
     }
-  }, [makePeer, dropPeer, send, hello, publish]);
+  }, [makePeer, dropPeer, send, hello, publish, say]);
 
   /* ─── Recording: 30-second pieces of this device's own microphone ─── */
 
@@ -324,6 +376,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       startedAtRef.current = callStart;
       const ice = await fetch("/api/meet/ice", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ iceServers: [] }));
       iceServers.current = ice.iceServers || [];
+      relayRef.current = !!ice.relay;
       const first = await fetch(`${base}/signal?peer=${myPeer.current}&after=-1`, { cache: "no-store" }).then((r) => r.json());
       last.current = first.last || "0";
       alive.current = true;
@@ -370,6 +423,22 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
         const now = p.level ? p.level() > 0.04 && p.mic : false;
         if (now !== p.speaking) { p.speaking = now; changed = true; }
       }
+      // Never connected after 20s: try again, say so, and file a report. Reconnecting for a
+      // minute: they've gone (app closed, no signal), so take them off the screen.
+      const now = Date.now();
+      for (const p of Array.from(peersRef.current.values())) {
+        if (!p.everIn && !p.warned && now - p.since > CONNECT_GIVE_UP_MS) {
+          p.warned = true;
+          report(p, p.pc.connectionState);
+          say(`Can't reach ${firstOf(p.name)}. Their signal may be weak; trying again…`);
+          if (p.state !== "failed") { p.state = "failed"; changed = true; }
+          p.pc.restartIce();
+        }
+        if (p.everIn && p.state === "reconnecting" && now - p.since > DROP_AFTER_MS) {
+          say(`${firstOf(p.name)}'s connection dropped`);
+          dropPeer(p.peerId);
+        }
+      }
       if (changed) publish();
     }, 250);
     const onShow = () => {
@@ -382,7 +451,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     };
     document.addEventListener("visibilitychange", onShow);
     return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); document.removeEventListener("visibilitychange", onShow); };
-  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish]);
+  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer]);
 
   const stopAll = useCallback(() => {
     alive.current = false;
@@ -473,5 +542,5 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     send("", "state", hello());
   }, [send, hello]);
 
-  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, recording, pending, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
+  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, recording, pending, notice, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
 }

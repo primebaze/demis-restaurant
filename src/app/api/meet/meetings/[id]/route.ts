@@ -95,7 +95,7 @@ export async function GET(_req: Request, { params }: Ctx) {
 
 /**
  * POST { action, ... }
- *   anyone invited: join · here · leave
+ *   anyone invited: join · here · leave · netlog {peer, state, local, remote, relay}
  *   managers:       start · end · cancel · process · notes {summary, decisions} · invite {ids}
  *                   room {present: ids} · speakers {map} · unlock {pin}
  */
@@ -128,6 +128,16 @@ export async function POST(req: Request, { params }: Ctx) {
     }
     if (body.action === "leave") {
       if (mine?.joinedAt && !mine.leftAt) await prisma.meetAttendee.update({ where: key, data: { leftAt: now, seconds: mine.seconds + addedSeconds(mine) } });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.action === "netlog") {
+      // A call connection that couldn't be made (or dropped): what this phone saw, so we can tell
+      // a network problem (no relay route) from an app one. Short, and only while it's live.
+      if (m.status !== "live" || !mine?.joinedAt) return NextResponse.json({ ok: true });
+      const clip = (v: unknown, n: number) => String(v ?? "").replace(/[^\w .:,|/=+-]/g, "").slice(0, n);
+      const info = [`me=${me.person.id}`, `peer=${clip(body.peer, 40)}`, `state=${clip(body.state, 20)}`, `local=${clip(body.local, 60)}`, `remote=${clip(body.remote, 60)}`, `relay=${body.relay ? "yes" : "no"}`, `ua=${clip(req.headers.get("user-agent"), 90)}`].join(" ");
+      await prisma.meetLog.create({ data: { action: "call_connection", target: m.id, by: info.slice(0, 400) } }).catch(() => {});
       return NextResponse.json({ ok: true });
     }
 
