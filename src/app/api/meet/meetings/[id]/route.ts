@@ -136,8 +136,8 @@ export async function POST(req: Request, { params }: Ctx) {
       // a network problem (no relay route) from an app one. Short, and only while it's live.
       if (m.status !== "live" || !mine?.joinedAt) return NextResponse.json({ ok: true });
       const clip = (v: unknown, n: number) => String(v ?? "").replace(/[^\w .:,|/=+-]/g, "").slice(0, n);
-      const info = [`me=${me.person.id}`, `peer=${clip(body.peer, 40)}`, `state=${clip(body.state, 20)}`, `local=${clip(body.local, 60)}`, `remote=${clip(body.remote, 60)}`, `relay=${body.relay ? "yes" : "no"}`, `ua=${clip(req.headers.get("user-agent"), 90)}`].join(" ");
-      await prisma.meetLog.create({ data: { action: "call_connection", target: m.id, by: info.slice(0, 400) } }).catch(() => {});
+      const info = [`me=${me.person.id}`, `peer=${clip(body.peer, 40)}`, `state=${clip(body.state, 20)}`, `local=${clip(body.local, 140)}`, `remote=${clip(body.remote, 160)}`, `relay=${body.relay ? "yes" : "no"}`, `ua=${clip(req.headers.get("user-agent"), 90)}`].join(" ");
+      await prisma.meetLog.create({ data: { action: "call_connection", target: m.id, by: info.slice(0, 600) } }).catch(() => {});
       return NextResponse.json({ ok: true });
     }
 

@@ -40,6 +40,8 @@ type Peer = PeerView & {
   since: number;
   reported: boolean;
   warned: boolean;
+  connectedAt: number;
+  audioChecked: boolean;
   localTypes: Set<string>;
   remoteTypes: Set<string>;
   level: (() => number) | null;
@@ -146,6 +148,32 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     }).catch(() => {});
   }, [base]);
 
+  /**
+   * 15 seconds after connecting to someone: is their sound arriving, and is it playing here?
+   * Saved as a one-line report, so one-way sound can be traced to the network or the phone.
+   */
+  const audioCheck = useCallback(async (p: Peer) => {
+    try {
+      const stats = await p.pc.getStats();
+      let recv = "recv=none", sent = "sent=none", route = "route=none";
+      const cands = new Map<string, string>();
+      stats.forEach((r: RTCStats & Record<string, unknown>) => {
+        if (r.type === "local-candidate" || r.type === "remote-candidate") cands.set(r.id, String(r.candidateType || "?"));
+      });
+      stats.forEach((r: RTCStats & Record<string, unknown>) => {
+        if (r.type === "inbound-rtp" && r.kind === "audio") recv = `recv=${r.packetsReceived ?? "?"}p/${r.bytesReceived ?? "?"}b lost=${r.packetsLost ?? "?"} energy=${typeof r.totalAudioEnergy === "number" ? r.totalAudioEnergy.toFixed(3) : "?"}`;
+        if (r.type === "outbound-rtp" && r.kind === "audio") sent = `sent=${r.packetsSent ?? "?"}p/${r.bytesSent ?? "?"}b`;
+        if (r.type === "candidate-pair" && (r.nominated || r.selected) && r.state === "succeeded") route = `route=${cands.get(String(r.localCandidateId)) || "?"}-${cands.get(String(r.remoteCandidateId)) || "?"}`;
+      });
+      const el = document.querySelector(`audio[data-peer="${p.peerId}"]`) as HTMLAudioElement | null;
+      const player = el ? `el=${el.paused ? "paused" : "playing"}${el.muted ? "+muted" : ""} rs=${el.readyState} tracks=${(el.srcObject as MediaStream | null)?.getAudioTracks().length ?? 0}` : "el=none";
+      post(base, {
+        action: "netlog", peer: firstOf(p.name), state: "audio-check",
+        local: `${sent} mic=${micOn.current ? "on" : "off"} ${route}`, remote: `${recv} ${player} theirmic=${p.mic ? "on" : "off"}`, relay: relayRef.current,
+      }).catch(() => {});
+    } catch { /* stats not available: skip */ }
+  }, [base]);
+
   /* ─── One connection per other device ─── */
 
   const makePeer = useCallback((peerId: string, info: { name?: string; clockinId?: number; mic?: boolean; cam?: boolean }) => {
@@ -156,7 +184,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       peerId, pc, clockinId: Number(info.clockinId) || Number(peerId.split("-")[0]) || 0, name: String(info.name || "Someone"),
       stream: null, mic: info.mic !== false, cam: !!info.cam, speaking: false, state: "connecting",
       polite: myPeer.current > peerId, makingOffer: false, ignoreOffer: false, pendingIce: [], iceTimer: null, level: null,
-      earlyIce: [], everIn: false, since: Date.now(), reported: false, warned: false, localTypes: new Set(), remoteTypes: new Set(),
+      earlyIce: [], everIn: false, since: Date.now(), reported: false, warned: false, connectedAt: 0, audioChecked: false, localTypes: new Set(), remoteTypes: new Set(),
       // Send our microphone, and a video slot that the camera button fills or empties.
       audioSender: audioTrack.current ? pc.addTrack(audioTrack.current, localStream.current) : (pc.addTransceiver("audio", { direction: "sendrecv", streams: [localStream.current] }).sender),
       videoSender: pc.addTransceiver("video", { direction: "sendrecv", streams: [localStream.current] }).sender,
@@ -191,7 +219,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (s === "connected") {
-        if (!p.everIn) say(`${firstOf(p.name)} joined`);
+        if (!p.everIn) { say(`${firstOf(p.name)} joined`); p.connectedAt = Date.now(); }
         else if (p.state === "reconnecting") say(`${firstOf(p.name)} is back`);
         p.everIn = true;
         p.state = "in";
@@ -442,6 +470,10 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
           if (p.state !== "failed") { p.state = "failed"; changed = true; }
           p.pc.restartIce();
         }
+        if (p.everIn && !p.audioChecked && p.connectedAt && now - p.connectedAt > 15_000) {
+          p.audioChecked = true;
+          audioCheck(p);
+        }
         if (p.everIn && p.state === "reconnecting" && now - p.since > DROP_AFTER_MS) {
           say(`${firstOf(p.name)}'s connection dropped`);
           dropPeer(p.peerId);
@@ -468,7 +500,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     };
     document.addEventListener("visibilitychange", onShow);
     return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(helloAgain); document.removeEventListener("visibilitychange", onShow); };
-  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, send, hello]);
+  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, send, hello, audioCheck]);
 
   const stopAll = useCallback(() => {
     alive.current = false;

@@ -80,11 +80,30 @@ function Media({ stream, mirror, style }: { stream: MediaStream | null; mirror?:
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; }, [stream]);
   return <video ref={ref} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transform: mirror ? "scaleX(-1)" : undefined, ...style }} />;
 }
-function Sound({ stream, muted }: { stream: MediaStream | null; muted: boolean }) {
+/**
+ * Plays one person's sound. Phones (iPhones especially) can refuse to start sound that wasn't
+ * started by a tap; when that happens, onBlocked shows a "Tap to hear the call" button.
+ */
+function Sound({ stream, muted, peerId, onBlocked }: { stream: MediaStream | null; muted: boolean; peerId: string; onBlocked: () => void }) {
   const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => { if (ref.current && ref.current.srcObject !== stream) { ref.current.srcObject = stream; ref.current.play().catch(() => {}); } }, [stream]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !stream) return;
+    const start = () => el.play().catch((e) => { if (e?.name === "NotAllowedError") onBlocked(); });
+    if (el.srcObject !== stream) el.srcObject = stream;
+    start();
+    // Their microphone or camera can arrive a moment later: make sure it's still playing.
+    stream.addEventListener("addtrack", start);
+    return () => stream.removeEventListener("addtrack", start);
+  }, [stream, onBlocked]);
   useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);
-  return <audio ref={ref} autoPlay playsInline muted={muted} />;
+  return <audio ref={ref} data-peer={peerId} data-call-sound="" autoPlay playsInline muted={muted} />;
+}
+
+/** One tap starts every blocked sound in the call. */
+function playAllSound(): Promise<boolean> {
+  const els = Array.from(document.querySelectorAll("audio[data-call-sound]")) as HTMLAudioElement[];
+  return Promise.all(els.map((el) => el.play().then(() => true).catch(() => false))).then((r) => r.every(Boolean));
 }
 
 /**
@@ -151,6 +170,8 @@ export default function CallPage({ id }: { id: string }) {
   const me = detail?.me || { id: 0, name: "" };
   const call = useCall(id, { id: me.id, name: me.name }, { record: !!detail?.meeting.liveNotes });
   const speaker = useSpeaker(id);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const onBlocked = useCallback(() => setSoundBlocked(true), []);
 
   // Refresh: every 5s while waiting, every 10s in the call (people panel, live notes).
   useEffect(() => {
@@ -195,7 +216,12 @@ export default function CallPage({ id }: { id: string }) {
       <IconFont />
       <style>{`html,body{background:${call.status === "in" && !wide ? D.bg : L.page};overflow-x:clip}`}</style>
       {screen}
-      {call.peers.map((p) => <Sound key={p.peerId} stream={p.stream} muted={!speaker.on} />)}
+      {call.peers.map((p) => <Sound key={p.peerId} peerId={p.peerId} stream={p.stream} muted={!speaker.on} onBlocked={onBlocked} />)}
+      {call.status === "in" && soundBlocked && (
+        <button onClick={() => playAllSound().then((ok) => ok && setSoundBlocked(false))} style={{ position: "fixed", left: "50%", top: "calc(env(safe-area-inset-top) + 120px)", transform: "translateX(-50%)", zIndex: 51, height: 52, padding: "0 22px", border: 0, borderRadius: 26, background: "#ffffff", color: "#141414", fontSize: 16, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.3)", cursor: "pointer" }}>
+          <Icon name="volume_up" size={22} />Tap to hear the call
+        </button>
+      )}
       {call.status === "in" && <CallNotice notice={call.notice} dark={!wide} />}
     </>
   );
@@ -470,6 +496,11 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
           </div>
         )}
         {!speaker.on && <p role="status" style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: "#fca5a5" }}><Icon name="volume_off" size={15} />Your speaker is off. You won&rsquo;t hear the call on this phone.</p>}
+        {!call.mic && !call.error && (
+          <button onClick={call.toggleMic} style={{ height: 44, border: 0, borderRadius: 22, background: "#3a1414", color: "#fca5a5", fontSize: 14, fontWeight: 600, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+            <Icon name="mic_off" size={19} />You&rsquo;re muted · Tap to unmute
+          </button>
+        )}
         <nav aria-label="Call controls" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 2px 0" }}>
           <button aria-label={call.mic ? "Mute microphone" : "Unmute microphone"} aria-pressed={!call.mic} onClick={call.toggleMic} style={roundDark(call.mic)}><Icon name={call.mic ? "mic" : "mic_off"} size={24} fill={call.mic} /></button>
           <button aria-label={call.cam ? "Turn camera off" : "Turn camera on"} onClick={call.toggleCam} style={roundDark(call.cam)}><Icon name={call.cam ? "videocam" : "videocam_off"} size={24} fill={call.cam} /></button>
