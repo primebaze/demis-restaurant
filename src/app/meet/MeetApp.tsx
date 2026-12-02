@@ -411,7 +411,7 @@ const pushSupported = () =>
 
 type Tab = "home" | "calendar" | "tasks" | "manage" | "news" | "me" | "rota";
 type Sub =
-  | { k: "task"; id: string } | { k: "alerts" } | { k: "notes"; id: string } | { k: "notesList" } | { k: "report" } | { k: "reportPerson" } | { k: "myReports" } | { k: "onTime" }
+  | { k: "task"; id: string } | { k: "alerts" } | { k: "notes"; id: string; tasks?: boolean } | { k: "notesList" } | { k: "report" } | { k: "reportPerson" } | { k: "myReports" } | { k: "onTime" }
   | { k: "fix"; t: FixTarget } | { k: "docs" } | { k: "settings" } | { k: "post" } | { k: "allow" };
 const TABS: Tab[] = ["home", "calendar", "tasks", "manage", "news", "me", "rota"];
 
@@ -506,7 +506,7 @@ function Approved({ me, onSignOut, reload }: { me: ApprovedMe; onSignOut: () => 
   let screen: ReactNode;
   if (sub?.k === "task") screen = <TaskScreen id={sub.id} onBack={back} />;
   else if (sub?.k === "alerts") screen = <AlertsScreenLive me={me} onBack={back} onOpen={go} onTurnOn={() => setSub({ k: "allow" })} />;
-  else if (sub?.k === "notes") screen = <NotesScreen id={sub.id} onBack={back} onTask={(id) => setSub({ k: "task", id })} />;
+  else if (sub?.k === "notes") screen = <NotesScreen id={sub.id} onBack={back} onTask={(id) => setSub({ k: "task", id })} startTab={sub.tasks ? "tasks" : "summary"} />;
   else if (sub?.k === "notesList") screen = <NotesListScreen onBack={() => { setSub(null); setTab("me"); }} onOpen={(id) => setSub({ k: "notes", id })} />;
   else if (sub?.k === "report") screen = <ReportScreen branch={me.branch} onBack={back} onPerson={() => setSub({ k: "reportPerson" })} onTrack={() => setSub({ k: "myReports" })} />;
   else if (sub?.k === "reportPerson") screen = <ReportPersonScreen meId={me.person.id} branch={me.branch} onBack={() => setSub({ k: "report" })} onTrack={() => setSub({ k: "myReports" })} />;
@@ -520,7 +520,7 @@ function Approved({ me, onSignOut, reload }: { me: ApprovedMe; onSignOut: () => 
   else if (tab === "rota") screen = <RotaScreen me={me} rota={rota} requests={requests} onBack={() => setTab("calendar")} onAsk={(m) => setAsking(m)} reload={loadRota} />;
   else if (tab === "calendar") screen = <CalendarScreen shifts={myShifts} onTask={(id) => setSub({ k: "task", id })} onRota={() => setTab("rota")} onNotes={(id) => setSub({ k: "notes", id })} />;
   else if (tab === "tasks") screen = <TasksScreen onOpen={(id) => setSub({ k: "task", id })} />;
-  else if (tab === "manage" && me.manager) screen = <ManageScreen onPost={() => setSub({ k: "post" })} />;
+  else if (tab === "manage" && me.manager) screen = <ManageScreen onPost={() => setSub({ k: "post" })} onReviewTasks={(id) => setSub({ k: "notes", id, tasks: true })} />;
   else if (tab === "news") screen = <NewsScreen onDocs={() => setSub({ k: "docs" })} />;
   else screen = <MeScreen me={me} onSettings={() => setSub({ k: "settings" })} onFix={(t) => setSub({ k: "fix", t })} onNotes={() => setSub({ k: "notesList" })} onReport={() => setSub({ k: "report" })} onReports={() => setSub({ k: "myReports" })} onOnTime={() => setSub({ k: "onTime" })} />;
 

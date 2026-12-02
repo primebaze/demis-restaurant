@@ -12,7 +12,7 @@ type Device = { id: string; clockinId: number; staffName: string; label: string 
 type Fix = { id: string; staffId: number; name: string; date: string; wasStart: string; wasEnd: string; start: string; end: string; reason: string; repeat?: boolean; watch?: boolean };
 type Report = { id: string; kind: string; category: string; body: string; urgent: boolean; branch: string; photo: string; from: string; status: string; at: string };
 type Req = { kind: string; status: string };
-type TaskRow = { status: string; dueDate: string };
+type TaskRow = { status: string; dueDate: string; meetingId: string | null; meeting: string };
 
 const mins = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
@@ -20,7 +20,7 @@ const mins = (iso: string) => {
 };
 const headline = (b: string) => { const f = b.split(/(?<=[.!?])\s|\n/)[0].trim(); return f.length > 70 ? f.slice(0, 67) + "…" : f; };
 
-export function ManageScreen({ onPost }: { onPost: () => void }) {
+export function ManageScreen({ onPost, onReviewTasks }: { onPost: () => void; onReviewTasks: (meetingId: string) => void }) {
   const devices = useData<{ pending: Device[] }>("/api/meet/devices");
   const hours = useData<{ fixes: Fix[] }>("/api/meet/hours/manage");
   const reports = useData<{ reports: Report[] }>("/api/meet/reports?manage=1");
@@ -40,9 +40,17 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
   const swaps = (reqs.data?.waiting || []).filter((r) => r.kind === "swap").length;
   const timeoff = (reqs.data?.waiting || []).filter((r) => r.kind === "timeoff").length;
   const overdue = (tasks.data?.tasks || []).filter((t) => (t.status === "open" || t.status === "help") && t.dueDate && t.dueDate < today).length;
+  // Tasks the meeting notes suggested, waiting for a manager to confirm, grouped by meeting.
+  const toConfirm = Array.from(
+    (tasks.data?.tasks || []).filter((t) => t.status === "suggested" && t.meetingId).reduce((m, t) => {
+      const k = t.meetingId as string;
+      m.set(k, { id: k, title: t.meeting || "A meeting", n: (m.get(k)?.n || 0) + 1 });
+      return m;
+    }, new Map<string, { id: string; title: string; n: number }>()).values(),
+  );
   const notIn = late.data?.notInYet || [];
   const runningLate = late.data?.runningLate || [];
-  const count = urgent.length + phones.length + fixes.length + swaps + timeoff + otherReports + notIn.length;
+  const count = urgent.length + phones.length + fixes.length + swaps + timeoff + otherReports + notIn.length + toConfirm.length;
 
   async function act(url: string, body: object, key: string, done: string, reload: () => void) {
     setBusy(key);
@@ -111,6 +119,15 @@ export function ManageScreen({ onPost }: { onPost: () => void }) {
           <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: r.kind === "person" ? "#c4b5fd" : "#ffffff" }}><Icon name={r.kind === "person" ? "lock" : "priority_high"} size={16} fill />{r.kind === "person" ? "Private report" : "Urgent report"}{BRANCH[r.branch] ? ` · ${BRANCH[r.branch]}` : ""} · {mins(r.at)}</p>
           <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{r.kind === "person" ? "A concern about a colleague" : headline(r.body)}</p>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ fontSize: 12, color: "rgba(255,255,255,0.9)" }}>{r.from ? firstName(r.from) : "Sent without a name"}{r.photo ? " · with a photo" : ""}</span><a href="/meet/reports" style={{ marginLeft: "auto", height: 34, padding: "0 14px", borderRadius: 17, background: "#ffffff", color: D.bg, fontSize: 13, fontWeight: 600, textDecoration: "none", display: "inline-flex", alignItems: "center" }}>Open</a></div>
+        </article>
+      ))}
+      {toConfirm.map((m) => (
+        <article key={`tc${m.id}`} style={card}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ width: 36, height: 36, flex: "none", borderRadius: 12, background: "#3a1d12", color: D.peach, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="add_task" size={20} /></span>
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 12, color: D.muted }}>Tasks to confirm</span><span style={{ display: "block", fontSize: 15, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.title}: {m.n} task{m.n === 1 ? "" : "s"}</span></span>
+            <button onClick={() => onReviewTasks(m.id)} style={{ height: 36, padding: "0 16px", border: 0, borderRadius: 18, background: "#ffffff", color: D.bg, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", flex: "none" }}>Review</button>
+          </div>
         </article>
       ))}
       {phones.map((p) => (

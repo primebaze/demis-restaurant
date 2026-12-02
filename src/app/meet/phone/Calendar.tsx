@@ -116,13 +116,91 @@ type Detail = {
   meeting: { id: string; title: string; kind: string; status: string; date: string; startedAt: string; endedAt: string };
   me: { id: number; manager?: boolean };
   attendees: { id: number; joinedAt: string; inRoom: boolean }[];
-  notes: { summary: string; decisions: string[]; error: string; transcript: { ms: number; name: string; text: string; clockinId: number }[]; tasks: { id: string; title: string; ownerId: number; owner: string; dueDate: string; status: string }[]; recordings: { clockinId: number; seq: number; url: string }[] } | null;
+  notes: { summary: string; decisions: string[]; error: string; transcript: { ms: number; name: string; text: string; clockinId: number }[]; tasks: NoteTask[]; recordings: { clockinId: number; seq: number; url: string }[] } | null;
+  people?: { id: number; name: string }[]; // managers only: who tasks can go to
 };
+type NoteTask = { id: string; title: string; ownerId: number; owner: string; dueDate: string; status: string; quote?: string; quoteBy?: string };
+
+/**
+ * Managers: the tasks the notes suggested, to check and send out. Each can be reworded, given to
+ * someone else or dated, then confirmed (the person is told) or removed. Same as the computer.
+ */
+function ConfirmTasks({ tasks, people, onDone }: { tasks: NoteTask[]; people: { id: number; name: string }[]; onDone: (msg: string) => void }) {
+  const [rows, setRows] = useState(tasks.map((t) => ({ ...t })));
+  const [busy, setBusy] = useState("");
+  // When the list reloads (one confirmed or removed), keep any edits made to the others.
+  useEffect(() => { setRows((prev) => tasks.map((t) => prev.find((p) => p.id === t.id) ?? { ...t })); }, [tasks]);
+  const set = (id: string, patch: Partial<NoteTask>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const ready = rows.filter((r) => r.ownerId && r.title.trim());
+
+  async function confirm(ids: string[]) {
+    setBusy(ids.length > 1 ? "all" : ids[0]);
+    let n = 0;
+    for (const r of rows.filter((x) => ids.includes(x.id) && x.ownerId && x.title.trim())) {
+      const e = await send("/api/meet/tasks", { id: r.id, action: "edit", title: r.title, ownerId: r.ownerId, dueDate: r.dueDate });
+      if (!e.ok) continue;
+      const c = await send("/api/meet/tasks", { id: r.id, action: "confirm" });
+      if (c.ok) n++;
+    }
+    setBusy("");
+    onDone(n === 0 ? "Couldn't confirm that. Try again." : n === 1 ? "Task confirmed. They've been told." : `${n} tasks confirmed. Everyone's been told.`);
+  }
+  async function remove(id: string) {
+    setBusy(`x${id}`);
+    await send("/api/meet/tasks", { id, action: "dismiss" });
+    setBusy("");
+    onDone("Task removed.");
+  }
+
+  const pill = { position: "relative" as const, height: 36, padding: "0 12px", borderRadius: 18, background: D.pill, color: "#ffffff", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" };
+  return (
+    <section aria-label="Tasks to confirm" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>To confirm</p>
+        <span style={{ minWidth: 22, height: 22, padding: "0 7px", boxSizing: "border-box", borderRadius: 11, background: "#3a1d12", color: D.peach, fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{rows.length}</span>
+        {rows.length > 1 && (
+          <button onClick={() => confirm(ready.map((r) => r.id))} disabled={!!busy || !ready.length} style={{ marginLeft: "auto", height: 36, padding: "0 14px", border: 0, borderRadius: 18, background: "#ffffff", color: D.bg, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", opacity: ready.length ? 1 : 0.5 }}>
+            {busy === "all" ? "Confirming…" : `Confirm all${ready.length < rows.length ? ` (${ready.length})` : ""}`}
+          </button>
+        )}
+      </div>
+      <p style={{ margin: 0, fontSize: 12, color: D.muted }}>Suggested from the meeting. Nobody sees them until you confirm.</p>
+      {rows.map((t) => {
+        const who = people.find((p) => p.id === t.ownerId)?.name || "";
+        return (
+          <article key={t.id} style={{ borderRadius: 20, background: D.card, padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: t.ownerId ? "none" : `inset 0 0 0 1.5px ${D.peach}` }}>
+            <textarea aria-label="Task" value={t.title} rows={2} onChange={(e) => set(t.id, { title: e.target.value })} style={{ width: "100%", boxSizing: "border-box", resize: "none", padding: "10px 12px", border: 0, borderRadius: 14, background: D.raised, color: "#ffffff", fontSize: 15, lineHeight: 1.4, fontFamily: "inherit" }} />
+            {t.quote && <p style={{ margin: 0, fontSize: 12, color: D.muted, lineHeight: 1.45 }}>&ldquo;{t.quote}&rdquo;{t.quoteBy ? ` · ${t.quoteBy}` : ""}</p>}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <label style={{ ...pill, background: t.ownerId ? D.pill : D.peach, color: t.ownerId ? "#ffffff" : D.bg }}>
+                <Icon name={t.ownerId ? "person" : "person_add"} size={17} />{who ? who.split(" ")[0] : "Pick someone"}
+                <select aria-label="Who does it" value={t.ownerId || ""} onChange={(e) => set(t.id, { ownerId: Number(e.target.value) })} style={{ position: "absolute", inset: 0, opacity: 0, fontSize: 16, cursor: "pointer" }}>
+                  <option value="">Pick someone</option>
+                  {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <label style={pill}>
+                <Icon name="event" size={17} />{t.dueDate ? `${dayShort(t.dueDate)} ${dayNum(t.dueDate)}` : "No date"}
+                <input type="date" aria-label="Due" value={t.dueDate} onChange={(e) => set(t.id, { dueDate: e.target.value })} style={{ position: "absolute", inset: 0, opacity: 0, fontSize: 16, cursor: "pointer" }} />
+              </label>
+              {/* Remove and Confirm stay together on the right, and move down together if the row is full. */}
+              <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <button aria-label="Remove this task" onClick={() => remove(t.id)} disabled={!!busy} style={{ width: 36, height: 36, border: 0, borderRadius: 18, background: "transparent", color: D.muted, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Icon name="close" size={19} /></button>
+              <button onClick={() => confirm([t.id])} disabled={!!busy || !t.ownerId || !t.title.trim()} style={{ height: 36, padding: "0 16px", border: 0, borderRadius: 18, background: "#ffffff", color: D.bg, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", opacity: t.ownerId && t.title.trim() ? 1 : 0.45 }}>{busy === t.id ? "…" : "Confirm"}</button>
+              </span>
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
 
 /** 15 · Meeting notes on the phone. */
-export function NotesScreen({ id, onBack, onTask }: { id: string; onBack: () => void; onTask: (id: string) => void }) {
+export function NotesScreen({ id, onBack, onTask, startTab = "summary" }: { id: string; onBack: () => void; onTask: (id: string) => void; startTab?: "summary" | "tasks" }) {
   const { data, error, reload } = useData<Detail>(`/api/meet/meetings/${id}`);
-  const [tab, setTab] = useState<"summary" | "transcript" | "tasks">("summary");
+  const [tab, setTab] = useState<"summary" | "transcript" | "tasks">(startTab);
+  const [taskMsg, setTaskMsg] = useState("");
 
   // A meeting that has ended but has no notes yet: a manager opening it makes them now (the
   // 5-minute timer would anyway); everyone else just checks back every 20 seconds.
@@ -158,7 +236,8 @@ export function NotesScreen({ id, onBack, onTask }: { id: string; onBack: () => 
   const n = data.notes;
   const mins = m.startedAt && m.endedAt ? Math.round((new Date(m.endedAt).getTime() - new Date(m.startedAt).getTime()) / 60_000) : 0;
   const came = data.attendees.filter((a) => a.joinedAt || a.inRoom).length;
-  const tasks = (n?.tasks || []).filter((t) => t.status !== "suggested");
+  const tasks = (n?.tasks || []).filter((t) => t.status !== "suggested" && t.status !== "dismissed");
+  const toConfirm = data.me.manager ? (n?.tasks || []).filter((t) => t.status === "suggested") : [];
   const mine = tasks.filter((t) => t.ownerId === data.me.id);
   const pieces = (n?.recordings || []).filter((r) => r.url).sort((a, b) => a.clockinId - b.clockinId || a.seq - b.seq);
 
@@ -190,7 +269,7 @@ export function NotesScreen({ id, onBack, onTask }: { id: string; onBack: () => 
       {!n ? <p style={{ margin: 0, color: D.muted }}>The notes appear here once the meeting has ended.</p> : (
         <>
           <div role="tablist" aria-label="Notes" style={{ display: "flex", gap: 8 }}>
-            {([["summary", "Summary"], ["transcript", "Transcript"], ["tasks", `Tasks · ${tasks.length}`]] as const).map(([k, l]) => (
+            {([["summary", "Summary"], ["transcript", "Transcript"], ["tasks", toConfirm.length ? `Tasks · ${toConfirm.length} new` : `Tasks · ${tasks.length}`]] as const).map(([k, l]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ height: 40, padding: "0 18px", border: 0, borderRadius: 20, background: tab === k ? "#ffffff" : D.pill, color: tab === k ? D.bg : "#ffffff", fontSize: 14, fontWeight: tab === k ? 500 : 400, fontFamily: "inherit", cursor: "pointer" }}>{l}</button>
             ))}
           </div>
@@ -223,7 +302,10 @@ export function NotesScreen({ id, onBack, onTask }: { id: string; onBack: () => 
           )}
           {tab === "tasks" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {tasks.length === 0 && <p style={{ margin: 0, color: D.muted }}>No tasks came out of this meeting.</p>}
+              {taskMsg && <p role="status" style={{ margin: 0, fontSize: 13, color: D.soft }}>{taskMsg}</p>}
+              {toConfirm.length > 0 && <ConfirmTasks tasks={toConfirm} people={data.people || []} onDone={(msg) => { setTaskMsg(msg); reload(); }} />}
+              {toConfirm.length > 0 && tasks.length > 0 && <p style={{ margin: "8px 0 0", fontSize: 15, fontWeight: 600 }}>Given out</p>}
+              {tasks.length === 0 && toConfirm.length === 0 && <p style={{ margin: 0, color: D.muted }}>No tasks came out of this meeting.</p>}
               {tasks.map((t) => {
                 const mineT = t.ownerId === data.me.id;
                 return (
