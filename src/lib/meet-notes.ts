@@ -152,6 +152,33 @@ export async function processNotes(meetingId: string, budgetMs = 45_000): Promis
   }
 }
 
+/**
+ * Make the notes for meetings that have ended, without anyone having to open a notes page.
+ * Run by the 5-minute timer (/api/meet/lateness/check). Waits a little after the end so every
+ * phone's last bit of audio has arrived, and stops before the request runs out of time;
+ * whatever is left is picked up on the next run.
+ */
+export async function processDueNotes(totalBudgetMs = 200_000, graceMs = 30_000): Promise<number> {
+  const started = Date.now();
+  const due = await prisma.meetMeeting.findMany({
+    where: { status: "ended", endedAt: { lt: new Date(Date.now() - graceMs) } },
+    orderBy: { endedAt: "asc" },
+    select: { id: true },
+    take: 5,
+  });
+  let done = 0;
+  for (const m of due) {
+    const left = totalBudgetMs - (Date.now() - started);
+    if (left < 60_000) break; // not enough time left to write a summary
+    const r = await processNotes(m.id, Math.min(45_000, left - 50_000)).catch((e) => {
+      console.error(`[meet-notes] automatic notes failed for ${m.id}: ${e instanceof Error ? e.message : e}`);
+      return null;
+    });
+    if (r?.status === "ready") done++;
+  }
+  return done;
+}
+
 async function writeNotes(start: MeetMeeting, budgetMs: number): Promise<{ status: string; pending: number; error: string }> {
   const started = Date.now();
   const meetingId = start.id;

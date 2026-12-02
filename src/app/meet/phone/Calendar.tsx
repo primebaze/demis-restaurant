@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon, BRANCH } from "../ui";
-import { D, Screen, Back, mono, useData, dayShort, dayNum, addDays, mondayOf, londonToday, type Meeting, type Task } from "./kit";
+import { D, Screen, Back, mono, useData, send, dayShort, dayNum, addDays, mondayOf, londonToday, type Meeting, type Task } from "./kit";
 
 /* 13 · My calendar, and 15 · meeting notes (with the list of my past meetings). */
 
@@ -114,15 +114,41 @@ export function NotesListScreen({ onBack, onOpen }: { onBack: () => void; onOpen
 
 type Detail = {
   meeting: { id: string; title: string; kind: string; status: string; date: string; startedAt: string; endedAt: string };
-  me: { id: number };
+  me: { id: number; manager?: boolean };
   attendees: { id: number; joinedAt: string; inRoom: boolean }[];
   notes: { summary: string; decisions: string[]; error: string; transcript: { ms: number; name: string; text: string; clockinId: number }[]; tasks: { id: string; title: string; ownerId: number; owner: string; dueDate: string; status: string }[]; recordings: { clockinId: number; seq: number; url: string }[] } | null;
 };
 
 /** 15 · Meeting notes on the phone. */
 export function NotesScreen({ id, onBack, onTask }: { id: string; onBack: () => void; onTask: (id: string) => void }) {
-  const { data, error } = useData<Detail>(`/api/meet/meetings/${id}`);
+  const { data, error, reload } = useData<Detail>(`/api/meet/meetings/${id}`);
   const [tab, setTab] = useState<"summary" | "transcript" | "tasks">("summary");
+
+  // A meeting that has ended but has no notes yet: a manager opening it makes them now (the
+  // 5-minute timer would anyway); everyone else just checks back every 20 seconds.
+  const status = data?.meeting.status;
+  const manager = !!data?.me.manager;
+  useEffect(() => {
+    if (status !== "ended") return;
+    let stop = false;
+    (async () => {
+      for (let i = 0; i < 40 && !stop; i++) {
+        if (manager) {
+          const r = await send(`/api/meet/meetings/${id}`, { action: "process" });
+          if (stop) return;
+          if (r.ok && r.data.status === "ready") { reload(); return; }
+          await new Promise((ok) => setTimeout(ok, r.ok ? 3000 : 6000));
+        } else {
+          await new Promise((ok) => setTimeout(ok, 20_000));
+          if (!stop) reload();
+          return;
+        }
+      }
+    })();
+    return () => { stop = true; };
+    // reload is a fresh function each render; the loop only needs to restart when these change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, manager, id]);
   const [playing, setPlaying] = useState<number>(-1);
   const audio = useRef<HTMLAudioElement>(null);
 

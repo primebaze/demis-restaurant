@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { checkNotInYet } from "@/lib/meet-lateness";
+import { processDueNotes } from "@/lib/meet-notes";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /**
- * GET with header X-Bridge-Key: send "not in yet" alerts now. Meant for a cron job on the clock-in
- * server every few minutes, so alerts go out even when nobody has the app open. Uses the same
+ * GET with header X-Bridge-Key: send "not in yet" alerts now, and write the notes for any meeting
+ * that has ended. Meant for a cron job on the clock-in server every few minutes (it runs every 5),
+ * so alerts go out and notes get made even when nobody has the app open. Uses the same
  * shared key as the clock-in link (CLOCKIN_BRIDGE_KEY here, MEETINGS_BRIDGE_KEY there).
  */
 export async function GET(req: Request) {
@@ -17,7 +19,8 @@ export async function GET(req: Request) {
   if (!ok) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
   try {
     const sent = await checkNotInYet(true);
-    return NextResponse.json({ ok: true, sent }, { headers: { "Cache-Control": "no-store" } });
+    const notes = await processDueNotes().catch((e) => { console.error(`[lateness/check] notes: ${e instanceof Error ? e.message : e}`); return 0; });
+    return NextResponse.json({ ok: true, sent, notes }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Check failed" }, { status: 502 });
   }

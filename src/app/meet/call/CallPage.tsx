@@ -80,10 +80,25 @@ function Media({ stream, mirror, style }: { stream: MediaStream | null; mirror?:
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; }, [stream]);
   return <video ref={ref} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transform: mirror ? "scaleX(-1)" : undefined, ...style }} />;
 }
-function Sound({ stream }: { stream: MediaStream | null }) {
+function Sound({ stream, muted }: { stream: MediaStream | null; muted: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) { ref.current.srcObject = stream; ref.current.play().catch(() => {}); } }, [stream]);
-  return <audio ref={ref} autoPlay playsInline />;
+  useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);
+  return <audio ref={ref} autoPlay playsInline muted={muted} />;
+}
+
+/**
+ * Speaker on or off for this device only. Phones in the same room echo: one phone's speaker
+ * plays a voice into another phone's microphone, which sends it round again. With the
+ * speaker off on all but one phone in the room, there's nothing to loop. Remembered for the
+ * call, so a locked phone that rejoins keeps its choice.
+ */
+function useSpeaker(id: string) {
+  const key = `meet-speaker-${id}`;
+  const [on, setOn] = useState(true);
+  useEffect(() => { try { if (sessionStorage.getItem(key) === "off") setOn(false); } catch { /* private mode */ } }, [key]);
+  const toggle = useCallback(() => setOn((v) => { try { sessionStorage.setItem(key, v ? "off" : "on"); } catch { /* private mode */ } return !v; }), [key]);
+  return { on, toggle };
 }
 const hasVideo = (s: MediaStream | null) => !!s && s.getVideoTracks().some((t) => t.readyState === "live" && !t.muted);
 
@@ -113,6 +128,7 @@ export default function CallPage({ id }: { id: string }) {
 
   const me = detail?.me || { id: 0, name: "" };
   const call = useCall(id, { id: me.id, name: me.name }, { record: !!detail?.meeting.liveNotes });
+  const speaker = useSpeaker(id);
 
   // Refresh: every 5s while waiting, every 10s in the call (people panel, live notes).
   useEffect(() => {
@@ -147,7 +163,7 @@ export default function CallPage({ id }: { id: string }) {
   if (error) screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{error}</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
   else if (!detail) screen = <Light><Logo /><p style={{ margin: "40px 0 0", color: L.sub, textAlign: "center" }}>Loading the meeting…</p></Light>;
   else if (call.status === "ended" || (call.status !== "in" && ["ended", "ready"].includes(detail.meeting.status))) screen = <Ended d={detail} seconds={detail.me.seconds} saving={call.pending > 0} onRejoin={detail.meeting.status === "live" ? () => window.location.reload() : undefined} />;
-  else if (call.status === "in") screen = wide ? <ComputerCall d={detail} call={call} /> : <PhoneCall d={detail} call={call} />;
+  else if (call.status === "in") screen = wide ? <ComputerCall d={detail} call={call} speaker={speaker} /> : <PhoneCall d={detail} call={call} speaker={speaker} />;
   else if (detail.meeting.status === "missed") screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{detail.meeting.title} was missed: it wasn&rsquo;t started on its day.</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
   else if (detail.meeting.status === "scheduled") screen = <Waiting d={detail} mic={wantMic} cam={wantCam} onMic={() => setWantMic(!wantMic)} onCam={() => setWantCam(!wantCam)} reload={load} />;
   else screen = <Join d={detail} mic={wantMic} cam={wantCam} onMic={() => setWantMic(!wantMic)} onCam={() => setWantCam(!wantCam)} onJoin={join} busy={call.status === "joining"} error={call.error} />;
@@ -157,7 +173,7 @@ export default function CallPage({ id }: { id: string }) {
       <IconFont />
       <style>{`html,body{background:${call.status === "in" && !wide ? D.bg : L.page};overflow-x:clip}`}</style>
       {screen}
-      {call.peers.map((p) => <Sound key={p.peerId} stream={p.stream} />)}
+      {call.peers.map((p) => <Sound key={p.peerId} stream={p.stream} muted={!speaker.on} />)}
     </>
   );
 }
@@ -222,6 +238,7 @@ function Join({ d, mic, cam, onMic, onCam, onJoin, busy, error }: { d: Detail; m
         <button onClick={onJoin} disabled={busy} style={{ flex: 1, height: 56, border: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 28, background: L.ink, color: "#ffffff", fontSize: 16, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}>{busy ? "Joining…" : "Join now"}<Icon name="arrow_forward" size={20} /></button>
       </div>
       <p style={{ margin: "-6px 0 0", textAlign: "center", fontSize: 12, color: L.sub }}>On iPhone, keep this screen open during the meeting</p>
+      <p style={{ margin: "-8px 0 0", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: L.sub, textAlign: "center" }}><Icon name="volume_off" size={15} />Same room as others? Turn your speaker off.</p>
     </Light>
   );
 }
@@ -362,7 +379,9 @@ function useLimitWarning(stopsAt?: string) {
   return left > 0 && left <= 5 * 60_000 ? `Calls end at 1 hour. ${Math.ceil(left / 60_000)} min left.` : "";
 }
 
-function PhoneCall({ d, call }: { d: Detail; call: Call }) {
+type Speaker = { on: boolean; toggle: () => void };
+
+function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speaker }) {
   const [leaving, setLeaving] = useState(false);
   const warn = useLimitWarning(d.meeting.stopsAt);
   const elapsed = useTimer(call.startedAt);
@@ -372,7 +391,8 @@ function PhoneCall({ d, call }: { d: Detail; call: Call }) {
   const last = d.live?.lines[d.live.lines.length - 1];
   const caption = captions && last && Date.now() - (call.startedAt + last.ms) < 90_000 ? last : null;
   const myCol = personColour(d.me.id);
-  const roundDark = (on: boolean): CSSProperties => ({ width: 56, height: 56, border: 0, borderRadius: 28, background: on ? "#ffffff" : D.btn, color: on ? D.bg : "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
+  // Round buttons that shrink a little on narrow phones, so six fit in the bar.
+  const roundDark = (on: boolean): CSSProperties => ({ flex: "1 1 0", minWidth: 0, maxWidth: 56, aspectRatio: "1 / 1", padding: 0, border: 0, borderRadius: "50%", background: on ? "#ffffff" : D.btn, color: on ? D.bg : "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
   return (
     <div style={{ minHeight: "100dvh", background: D.bg, color: "#ffffff", fontSize: 14 }}>
       <div style={{ margin: "0 auto", maxWidth: 430, height: "100dvh", boxSizing: "border-box", padding: "calc(env(safe-area-inset-top) + 14px) 14px max(26px, env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
@@ -426,12 +446,14 @@ function PhoneCall({ d, call }: { d: Detail; call: Call }) {
             <button onClick={() => setLeaving(false)} style={{ height: 40, border: 0, borderRadius: 20, background: "transparent", color: D.muted, fontSize: 14, fontFamily: "inherit" }}>Cancel</button>
           </div>
         )}
+        {!speaker.on && <p role="status" style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: "#fca5a5" }}><Icon name="volume_off" size={15} />Your speaker is off. You won&rsquo;t hear the call on this phone.</p>}
         <nav aria-label="Call controls" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "4px 2px 0" }}>
           <button aria-label={call.mic ? "Mute microphone" : "Unmute microphone"} aria-pressed={!call.mic} onClick={call.toggleMic} style={roundDark(call.mic)}><Icon name={call.mic ? "mic" : "mic_off"} size={24} fill={call.mic} /></button>
           <button aria-label={call.cam ? "Turn camera off" : "Turn camera on"} onClick={call.toggleCam} style={roundDark(call.cam)}><Icon name={call.cam ? "videocam" : "videocam_off"} size={24} fill={call.cam} /></button>
+          <button aria-label={speaker.on ? "Turn speaker off" : "Turn speaker on"} aria-pressed={!speaker.on} onClick={speaker.toggle} style={{ ...roundDark(false), color: speaker.on ? "#ffffff" : "#fca5a5" }}><Icon name={speaker.on ? "volume_up" : "volume_off"} size={24} /></button>
           <button aria-label={captions ? "Captions on" : "Captions off"} aria-pressed={captions} onClick={() => setCaptions(!captions)} disabled={!(d.live && d.ready.transcription)} style={{ ...roundDark(false), boxShadow: captions && d.live && d.ready.transcription ? "inset 0 0 0 2px #ffffff" : "none", opacity: d.live && d.ready.transcription ? 1 : 0.4 }}><Icon name="closed_caption" size={24} /></button>
           <a href="/meet" aria-label="Back to the app, stay in the call" style={{ ...roundDark(false), textDecoration: "none" }}><Icon name="home" size={24} /></a>
-          <button aria-label={d.me.manager ? "End or leave the call" : "Leave the call"} onClick={() => (d.me.manager ? setLeaving(true) : call.leave())} style={{ width: 72, height: 56, border: 0, borderRadius: 28, background: gradient, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Icon name="call_end" size={26} fill /></button>
+          <button aria-label={d.me.manager ? "End or leave the call" : "Leave the call"} onClick={() => (d.me.manager ? setLeaving(true) : call.leave())} style={{ flex: "1.3 1 0", minWidth: 56, maxWidth: 72, height: 56, border: 0, borderRadius: 28, background: gradient, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Icon name="call_end" size={26} fill /></button>
         </nav>
         <p style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: D.muted }}><Icon name="screen_lock_portrait" size={15} />Screen stays on. If your phone locks, you&rsquo;ll rejoin by yourself.</p>
       </div>
@@ -442,7 +464,7 @@ function PhoneCall({ d, call }: { d: Detail; call: Call }) {
 /* ─── 4 · In the call, computer (with people and live notes) ─── */
 const TALK = ["#f2643a", "#ffad8c", "#ffd5c4", "#ece8e3", "#d6d1cb"];
 
-function ComputerCall({ d, call }: { d: Detail; call: Call }) {
+function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speaker }) {
   const limitWarn = useLimitWarning(d.meeting.stopsAt);
   const elapsed = useTimer(call.startedAt);
   const main = useStage(call.peers);
@@ -517,6 +539,7 @@ function ComputerCall({ d, call }: { d: Detail; call: Call }) {
               <div style={{ flex: 1, display: "flex", justifyContent: "center", gap: 10 }}>
                 <button aria-label={call.mic ? "Mute microphone" : "Unmute microphone"} onClick={call.toggleMic} style={ctrl(false, call.mic)}><Icon name={call.mic ? "mic" : "mic_off"} size={21} fill={call.mic} /></button>
                 <button aria-label={call.cam ? "Turn camera off" : "Turn camera on"} onClick={call.toggleCam} style={ctrl(call.cam)}><Icon name={call.cam ? "videocam" : "videocam_off"} size={21} /></button>
+                <button aria-label={speaker.on ? "Turn speaker off" : "Turn speaker on"} aria-pressed={!speaker.on} title={speaker.on ? "Speaker on" : "Speaker off: you won't hear the call"} onClick={speaker.toggle} style={{ ...ctrl(false), color: speaker.on ? L.ink : "#dc2626" }}><Icon name={speaker.on ? "volume_up" : "volume_off"} size={21} /></button>
                 <button aria-label={captions ? "Captions on" : "Captions off"} onClick={() => setCaptions(!captions)} disabled={!liveOn} style={{ ...ctrl(captions && liveOn), opacity: liveOn ? 1 : 0.4 }}><Icon name="closed_caption" size={21} /></button>
                 <button onClick={call.leave} style={{ height: 44, border: 0, display: "inline-flex", alignItems: "center", gap: 8, padding: "0 20px", borderRadius: 22, background: gradient, color: "#ffffff", fontSize: 14, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}><Icon name="call_end" size={20} fill />Leave</button>
                 {d.me.manager && <button onClick={endForAll} style={{ height: 44, border: 0, padding: "0 16px", borderRadius: 22, background: L.ink, color: "#ffffff", fontSize: 14, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}>End for everyone</button>}
