@@ -33,7 +33,9 @@ export default function NewMeeting({ onClose, onCreated, date: startDate, kind: 
   const [date, setDate] = useState(startDate || now.date);
   const [time, setTime] = useState(`${String(Math.min(22, now.hour + 1)).padStart(2, "0")}:00`);
   // "Now": the time is taken when Create is pressed, and the meeting opens straight away.
-  const [startNow, setStartNow] = useState(false);
+  // On by default (meetings are usually held on the spot); off when opened from a future day
+  // in the calendar, where a time is wanted.
+  const [startNow, setStartNow] = useState(!startDate || startDate === now.date);
   const [minutes, setMinutes] = useState(30);
   // Invites: one group (All Cricklewood, All Streatham, Managers, Everyone) picked like a tab, plus
   // anyone added by name. Picking another group swaps the group; people added by name stay.
