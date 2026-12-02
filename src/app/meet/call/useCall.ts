@@ -57,6 +57,14 @@ const firstOf = (name: string) => name.trim().split(/\s+/)[0] || "Someone";
 const typeOf = (c: string) => / typ (\w+)/.exec(c)?.[1] || "?";
 const CONNECT_GIVE_UP_MS = 20_000; // never connected after this: retry and tell the user
 const DROP_AFTER_MS = 60_000; // reconnecting this long: take them off the screen
+const HELLO_AGAIN_MS = 8_000; // alone in the call: say hello again this often, so late or stuck phones find each other
+
+/** fetch that gives up after `ms`, so one stuck request (a signal blip) can't freeze the call. */
+function fetchWithin(url: string, ms: number, init: RequestInit = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, { ...init, signal: ctl.signal }).finally(() => clearTimeout(t));
+}
 
 async function post(url: string, body: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -399,7 +407,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       if (polling || !alive.current) return;
       polling = true;
       try {
-        const res = await fetch(`${base}/signal?peer=${myPeer.current}&after=${last.current}`, { cache: "no-store" });
+        const res = await fetchWithin(`${base}/signal?peer=${myPeer.current}&after=${last.current}`, 8000, { cache: "no-store" });
         if (res.status === 404) { leaveRef.current(); return; } // the meeting is over: stop mic, camera and recorder properly
         const d = await res.json();
         last.current = d.last || last.current;
@@ -441,8 +449,17 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       }
       if (changed) publish();
     }, 250);
+    // Alone in the call: say hello again now and then. Someone already in whose phone missed
+    // our first hello (signal blip, screen off) still finds us, and we find them.
+    let lastHello = Date.now();
+    const helloAgain = setInterval(() => {
+      if (!alive.current || peersRef.current.size > 0 || Date.now() - lastHello < HELLO_AGAIN_MS) return;
+      lastHello = Date.now();
+      send("", "hello", hello());
+    }, 2000);
     const onShow = () => {
       if (document.visibilityState !== "visible") return;
+      if (peersRef.current.size === 0) { lastHello = Date.now(); send("", "hello", hello()); }
       keepAwake();
       replaceAudio();
       ctxRef.current?.resume().catch(() => {});
@@ -450,8 +467,8 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       post(base, { action: "here" }).catch(() => {});
     };
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); document.removeEventListener("visibilitychange", onShow); };
-  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer]);
+    return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(helloAgain); document.removeEventListener("visibilitychange", onShow); };
+  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, send, hello]);
 
   const stopAll = useCallback(() => {
     alive.current = false;
