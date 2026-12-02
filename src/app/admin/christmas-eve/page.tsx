@@ -199,7 +199,7 @@ export default function AdminChristmasEvePage() {
   async function toggleBookings() {
     if (bookingsOpen === null) return;
     const next = !bookingsOpen;
-    if (!next && !confirm("Turn off Christmas Eve Feast bookings? Guests won't be able to book either night, at either branch, until you turn them back on.")) return;
+    if (!next && !confirm("Turn off Christmas Eve Set Menu bookings? Guests won't be able to book either night, at either branch, until you turn them back on.")) return;
     setSavingOpen(true);
     try {
       const res = await fetch("/api/admin/christmas-eve", {
@@ -324,7 +324,7 @@ export default function AdminChristmasEvePage() {
   return (
     <OwnLayout>
       <PageHead
-        title="Christmas Eve Feast"
+        title="Christmas Eve Set Menu"
         subtitle={`${prettyDate || "23 & 24 December"} · Cricklewood and Streatham Hill${hours ? ` · ${hours}` : ""}`}
         actions={
           <>
@@ -532,7 +532,7 @@ export default function AdminChristmasEvePage() {
               scopeHelp={
                 mailScope === "day"
                   ? `Goes to the ${withEmail} guest${withEmail === 1 ? "" : "s"} booked ${who} with an email. Cancelled bookings are left out.`
-                  : "One email each to everyone who has been to the Sunday Feast or the Sunday Buffet. Anyone already booked for the Christmas Eve Feast, and anyone who unsubscribed, is left out."
+                  : "One email each to everyone who has been to the Sunday Feast or the Sunday Buffet. Anyone already booked for the Christmas Eve Set Menu, and anyone who unsubscribed, is left out."
               }
               templates={mailTemplates}
               onLoadTemplate={(t) => { setMailSubject(t.subject); setMailMessage(t.body); setMailNote(`Loaded "${t.name}".`); }}

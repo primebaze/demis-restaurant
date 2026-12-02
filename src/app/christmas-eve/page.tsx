@@ -6,12 +6,12 @@ import { StickyBook } from "./StickyBook";
 import { XMAS_PRICE, XMAS_START, XMAS_END, XMAS_BRANCHES, XMAS_DATES_LABEL } from "@/lib/christmas-eve";
 
 export const metadata: Metadata = {
-  title: "Christmas Eve Feast | Cricklewood & Streatham Hill",
-  description: `The Christmas Eve Feast at Demi's: three courses brought to your table to share, £${XMAS_PRICE} per person, with a winter warmer each. Cricklewood and Streatham Hill, ${XMAS_DATES_LABEL}, ${XMAS_START} to ${XMAS_END}.`,
+  title: "Christmas Eve Set Menu | Cricklewood & Streatham Hill",
+  description: `The Christmas Eve Set Menu at Demi's: three courses brought to your table to share, £${XMAS_PRICE} per person, with a winter warmer each. Cricklewood and Streatham Hill, ${XMAS_DATES_LABEL}, ${XMAS_START} to ${XMAS_END}.`,
   alternates: { canonical: "https://www.demisrestaurant.co.uk/christmas-eve" },
   openGraph: {
-    title: "Christmas Eve Feast at Demi's",
-    description: `A three course feast to share. £${XMAS_PRICE} per person.`,
+    title: "Christmas Eve Set Menu at Demi's",
+    description: `A three course set menu to share. £${XMAS_PRICE} per person.`,
     url: "https://www.demisrestaurant.co.uk/christmas-eve",
     images: [{ url: "https://www.demisrestaurant.co.uk/christmas/hero.webp" }],
   },
@@ -78,9 +78,9 @@ export default function ChristmasEvePage() {
         <div className="relative flex min-h-[80vh] flex-col justify-end px-6 pb-24 text-center lg:order-1 lg:min-h-0 lg:p-0 lg:text-left">
           <p className="text-xs uppercase tracking-[0.35em] text-gold-300 font-semibold mb-5">{day}</p>
           <h1 className="text-5xl sm:text-6xl lg:text-7xl font-semibold text-white font-[family-name:var(--font-display)] leading-[1.02]">
-            Christmas Eve Feast
+            Christmas Eve Set Menu
           </h1>
-          <p className="mt-4 text-base text-stone-300">A three course feast to share</p>
+          <p className="mt-4 text-base text-stone-300">A three course set menu to share</p>
           <p className="mt-1.5 text-sm text-stone-400">{hours} · Cricklewood &amp; Streatham Hill</p>
           <div className="mt-7 flex items-center justify-center gap-2.5 flex-wrap lg:justify-start">
             <span className="rounded-full bg-gold-300 px-4 py-2 text-[13px] font-semibold text-ink-900">£{XMAS_PRICE} per person</span>
@@ -107,7 +107,7 @@ export default function ChristmasEvePage() {
                 />
               </div>
               <div className="p-7 sm:p-9">
-                <p className={label}>Christmas Eve Feast</p>
+                <p className={label}>Christmas Eve Set Menu</p>
                 <p className="mt-4 flex items-baseline gap-2.5">
                   <span className="text-6xl leading-none text-gold-300 font-[family-name:var(--font-display)]">£{XMAS_PRICE}</span>
                   <span className="text-sm text-stone-400">per person</span>
@@ -150,7 +150,7 @@ export default function ChristmasEvePage() {
                 </ul>
               </Course>
 
-              <Course no="03" title="The Feast">
+              <Course no="03" title="Mains">
                 <ul className="space-y-5">
                   {FEAST.map((d) => (
                     <li key={d.name}>
@@ -177,7 +177,7 @@ export default function ChristmasEvePage() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-5 text-xs text-stone-500">The feast includes one cup of any winter warmer drink.</p>
+              <p className="mt-5 text-xs text-stone-500">The set menu includes one cup of any winter warmer drink.</p>
             </section>
 
             {/* Details */}

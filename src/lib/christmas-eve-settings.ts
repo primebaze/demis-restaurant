@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { XMAS_DATES, XMAS_BRANCHES, BRANCH_KEYS, nightIsOver, xmasIsOver, prettyDate, type XmasBranch } from "@/lib/christmas-eve";
 
 /*
- * Christmas Eve Feast settings kept in the database (AppSetting rows), set from the admin
+ * Christmas Eve Set Menu settings kept in the database (AppSetting rows), set from the admin
  * page: the bookings on/off switch (all nights) and the most people each branch takes on
  * each night. Keyed by date, so next Christmas starts clean.
  */

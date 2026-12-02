@@ -104,7 +104,7 @@ Copy the feast's pieces rather than sharing them, so the two can differ:
 
 ---
 
-## Christmas Eve Feast (23 and 24 December, both branches)
+## Christmas Eve Set Menu (23 and 24 December, both branches)
 
 A one-off over two nights: guests pick a night and Cricklewood or Streatham Hill. The
 Sunday Feast menu, reserve free and pay on the night. Built as Option B, with its own pieces:

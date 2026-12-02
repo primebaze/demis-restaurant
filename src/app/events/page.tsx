@@ -67,7 +67,7 @@ export default function EventsPage() {
             <div className="p-8 sm:p-10">
               <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-300">23 &amp; 24 December</p>
               <p className="text-xs text-stone-500">5 PM &ndash; 10 PM</p>
-              <h3 className="mt-5 text-2xl font-bold text-white">Christmas Eve Feast</h3>
+              <h3 className="mt-5 text-2xl font-bold text-white">Christmas Eve Set Menu</h3>
               <p className="mt-1 text-sm font-semibold text-gold-300">£30 per person</p>
               <p className="mt-3 text-sm text-stone-400 leading-relaxed">
                 Puff puff, meat pie and fish roll, then pepper soup, moi moi and house salad, then a

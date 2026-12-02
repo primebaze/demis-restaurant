@@ -273,7 +273,7 @@ If it's a bigger group, reply to this email and we'll help you sort it out.`,
     scope: "xmas",
     sortOrder: 1,
     subject: "Spend Christmas Eve with us",
-    body: `We're doing a Christmas Eve Feast this year, on 23 and 24 December at both Cricklewood and Streatham Hill, and we'd love you to join us.
+    body: `We're doing a Christmas Eve Set Menu this year, on 23 and 24 December at both Cricklewood and Streatham Hill, and we'd love you to join us.
 
 It's three courses to share: puff puff, meat pie and fish roll, then pepper soup, moi moi and house salad, then a whole rotisserie chicken and whole grilled fish with party jollof and plantain. Plus a winter warmer each. £30 per person, from 5pm to 10pm.
 
@@ -286,8 +286,8 @@ Hope to see you there.`,
     name: "See you soon",
     scope: "xmas",
     sortOrder: 2,
-    subject: "See you for the Christmas Eve Feast",
-    body: `Just a quick note to say we're looking forward to having you with us for the Christmas Eve Feast.
+    subject: "See you for the Christmas Eve Set Menu",
+    body: `Just a quick note to say we're looking forward to having you with us for the Christmas Eve Set Menu.
 
 We serve from 5pm to 10pm. Everything comes to the table to share, so come hungry.
 
@@ -299,7 +299,7 @@ If your plans change or you need to move your table, just reply to this email an
     scope: "xmas",
     sortOrder: 3,
     subject: "Thank you for celebrating with us",
-    body: `Thank you for joining us for the Christmas Eve Feast. It was really special to have you there.
+    body: `Thank you for joining us for the Christmas Eve Set Menu. It was really special to have you there.
 
 If there was a dish you loved, or anything we could do better, just reply and let us know. We read every reply.
 

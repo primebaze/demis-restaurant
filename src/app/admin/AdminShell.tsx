@@ -74,7 +74,7 @@ const TITLES: { match: (p: string) => boolean; title: string; subtitle?: string 
   { match: (p) => p === "/admin/buffet" || p.startsWith("/admin/buffet/"), title: "Buffet bookings", subtitle: "Group buffets at Cricklewood and Streatham Hill" },
   { match: (p) => p.startsWith("/admin/sunday-buffet"), title: "Sunday Buffet", subtitle: "Streatham Hill · 12.30pm to 4pm" },
   { match: (p) => p.startsWith("/admin/saturday-brunch"), title: "Sunday Feast", subtitle: "Cricklewood · 1.30pm to 6pm" },
-  { match: (p) => p.startsWith("/admin/christmas-eve"), title: "Christmas Eve Feast", subtitle: "23 & 24 December · Cricklewood and Streatham Hill · 5pm to 10pm" },
+  { match: (p) => p.startsWith("/admin/christmas-eve"), title: "Christmas Eve Set Menu", subtitle: "23 & 24 December · Cricklewood and Streatham Hill · 5pm to 10pm" },
   { match: (p) => p.startsWith("/admin/checkins") || p.startsWith("/admin/brunch-checkins"), title: "Check-ins", subtitle: "Who came through the door, numbered as they arrive" },
   { match: (p) => p === "/admin/guests/import", title: "Import guests" },
   { match: (p) => /^\/admin\/guests\/[^/]+$/.test(p), title: "Guest" },

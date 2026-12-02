@@ -200,7 +200,7 @@ export function ChristmasBooking() {
         <div className="absolute top-0 left-7 h-px w-12 bg-gradient-to-r from-gold-300/60 to-transparent" />
         <p className="text-[11px] uppercase tracking-[0.2em] text-gold-300/70 mb-4">Reserve your table</p>
         <div className="px-4 py-5 rounded-xl border border-red-500/30 bg-red-500/[0.07] text-center">
-          <p className="text-base font-semibold text-red-300">{avail.over ? "Christmas Eve Feast bookings have closed" : "Bookings closed"}</p>
+          <p className="text-base font-semibold text-red-300">{avail.over ? "Christmas Eve Set Menu bookings have closed" : "Bookings closed"}</p>
         </div>
       </div>
     );
@@ -216,7 +216,7 @@ export function ChristmasBooking() {
         <p className="text-[13px] text-stone-500 mt-0.5">
           £{avail?.price ?? 30} per person{selected ? ` · ${selected.name}` : ""}
         </p>
-        <p className="text-[12px] text-stone-500 mt-2">This booking is for the Christmas Eve Feast.</p>
+        <p className="text-[12px] text-stone-500 mt-2">This booking is for the Christmas Eve Set Menu.</p>
       </div>
 
       {allSoldOut && (

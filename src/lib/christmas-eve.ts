@@ -5,7 +5,7 @@ import { prettyDate } from "@/lib/saturday-brunch";
 export { prettyDate };
 
 /*
- * The Christmas Eve Feast at Demi's: two evenings (23 and 24 December) at both
+ * The Christmas Eve Set Menu at Demi's: two evenings (23 and 24 December) at both
  * branches, booked like the Sunday Feast (reserve free, pay at the door), with the
  * Sunday Feast menu. Guests pick a night and Cricklewood or Streatham Hill.
  * Bookings: ChristmasEveBooking (its `date` says which night).
@@ -17,7 +17,7 @@ export { prettyDate };
  * experiences test fails if the two drift.
  */
 
-export const XMAS_NAME = "Christmas Eve Feast";
+export const XMAS_NAME = "Christmas Eve Set Menu";
 /** The nights, in order. Same hours, price and menu on each. */
 export const XMAS_DATES = ["2026-12-23", "2026-12-24"];
 export function isXmasDate(v: unknown): v is string {

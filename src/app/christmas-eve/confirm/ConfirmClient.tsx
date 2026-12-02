@@ -31,14 +31,14 @@ export function ConfirmClient({ token, name, prettyDate, branchName, hours, alre
         </div>
         <p className="text-2xl font-semibold text-white font-[family-name:var(--font-display)]">You&rsquo;re confirmed</p>
         <p className="mt-3 text-stone-400">Thanks{name ? `, ${name}` : ""}! We&rsquo;ve got your table for <span className="text-white">{prettyDate}</span>. See you then.</p>
-        <p className="mt-2 text-sm text-stone-500">Christmas Eve Feast · {hours}{branchName ? ` · ${branchName}` : ""}</p>
+        <p className="mt-2 text-sm text-stone-500">Christmas Eve Set Menu · {hours}{branchName ? ` · ${branchName}` : ""}</p>
       </div>
     );
   }
 
   return (
     <div className="text-center">
-      <p className="text-[11px] uppercase tracking-[0.2em] text-gold-300/70 mb-2">Christmas Eve Feast</p>
+      <p className="text-[11px] uppercase tracking-[0.2em] text-gold-300/70 mb-2">Christmas Eve Set Menu</p>
       <p className="text-2xl font-semibold text-white font-[family-name:var(--font-display)]">Are you still coming?</p>
       <p className="mt-3 text-stone-400">Hi{name ? ` ${name}` : ""}, please confirm your table for <span className="text-white">{prettyDate}</span>{branchName ? ` at ${branchName}` : ""} so we can keep it for you.</p>
       <button
