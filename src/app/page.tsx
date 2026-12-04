@@ -216,21 +216,16 @@ export default function HomePage() {
 
               {/* Right — text */}
               <div>
-                <p className="text-[11px] font-semibold tracking-[0.3em] uppercase text-gold-600">Christmas bulk orders</p>
-                <h2 className="mt-3 text-3xl font-bold text-stone-900 sm:text-4xl leading-[1.15] tracking-tight">
+                <h2 className="text-3xl font-bold text-stone-900 sm:text-4xl leading-[1.15] tracking-tight">
                   Christmas<br />bulk order.
                 </h2>
                 <p className="mt-4 text-sm text-stone-500 leading-relaxed">
-                  Christmas party packages for 2 to 25 people: jollof, fried rice, chicken, fish, puff puff and more.
-                  Delivered across London or picked up. Order 24 hours ahead.
+                  Party packages for 2 to 25 people. Order 24 hours ahead.
                 </p>
                 <div className="mt-6 flex items-center gap-3 flex-wrap">
                   <Link href="/bulk-orders" className="inline-flex items-center gap-2 rounded-full bg-stone-900 px-7 py-3 text-sm font-semibold text-white transition-all hover:bg-ink-700">
                     Order
                   </Link>
-                  <a href="tel:02039046977" className="inline-flex items-center gap-2 rounded-full border-2 border-stone-300 px-6 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-100 transition-all">
-                    Call to Order
-                  </a>
                 </div>
               </div>
             </div>

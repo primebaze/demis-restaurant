@@ -26,7 +26,7 @@ export async function BulkPromoSizes() {
         <div key={p.id}>
           <p className={`text-[clamp(1.25rem,2.5vw,3rem)] font-bold ${i === 1 ? "text-gold-600" : "text-stone-900"}`}>For {short(p.serves)}</p>
           <p className="mt-1 text-xs text-stone-500">{p.name}</p>
-          <p className="mt-0.5 text-[11px] text-stone-400">{/\d+\D+\d+/.test(p.serves) ? `Serves ${p.serves} · ` : ""}{money(p.pricePence)}</p>
+          <p className="mt-0.5 text-[11px] text-stone-400">{money(p.pricePence)}</p>
         </div>
       ))}
     </div>
