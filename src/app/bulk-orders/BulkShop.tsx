@@ -29,6 +29,52 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const barRef = useRef<HTMLDivElement>(null);
+
+  /** The package photo flies from its card into the basket bar, which then gives a small bounce. */
+  const flyToBasket = (id: string) => {
+    if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const img = document.querySelector<HTMLImageElement>(`#pkg-${CSS.escape(id)} img`);
+    if (!img) return;
+    const from = img.getBoundingClientRect();
+    // Wait for React to draw the bar after the first add.
+    window.setTimeout(() => {
+      {
+        const bar = barRef.current;
+        if (!bar) return;
+        const to = bar.getBoundingClientRect();
+        const size = 72;
+        const ghost = document.createElement("img");
+        ghost.src = img.currentSrc || img.src;
+        ghost.alt = "";
+        ghost.setAttribute("aria-hidden", "true");
+        Object.assign(ghost.style, {
+          position: "fixed", zIndex: "10001", pointerEvents: "none", objectFit: "contain",
+          width: `${size}px`, height: `${size}px`, borderRadius: "16px", background: "#222222",
+          left: `${from.left + from.width / 2 - size / 2}px`, top: `${from.top + from.height / 2 - size / 2}px`,
+        });
+        document.body.appendChild(ghost);
+        const dx = to.left + 40 - (from.left + from.width / 2);
+        const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+        const anim = ghost.animate(
+          [
+            { transform: "translate(0, 0) scale(1)", opacity: 1 },
+            { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) scale(0.8)`, opacity: 1, offset: 0.5 },
+            { transform: `translate(${dx}px, ${dy}px) scale(0.25)`, opacity: 0.4 },
+          ],
+          { duration: 650, easing: "cubic-bezier(0.5, 0, 0.3, 1)" }
+        );
+        // Never leave the photo on screen (e.g. if the tab is hidden mid-flight).
+        const cleanup = window.setTimeout(() => ghost.remove(), 1500);
+        anim.onfinish = () => {
+          window.clearTimeout(cleanup);
+          ghost.remove();
+          bar.animate([{ transform: "scale(1)" }, { transform: "scale(1.04)" }, { transform: "scale(1)" }], { duration: 300, easing: "ease-out" });
+        };
+      }
+    }, 60);
+  };
+
   const peopleRow = useRef<HTMLDivElement>(null);
   const packageRow = useRef<HTMLDivElement>(null);
   useDragScroll(peopleRow);
@@ -37,9 +83,9 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
   const jump = (id: string) => document.getElementById(`pkg-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
 
   return (
-    <div className="pb-48 lg:pt-20">
+    <div className="pb-48 lg:pt-24">
       {/* Stays at the top while scrolling. On large screens it sits under the site's own top bar, showing just the basket. */}
-      <div className={`sticky top-0 z-40 bg-ink-900 transition-[top] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${menuUp ? "lg:top-20" : "lg:top-0"}`}>
+      <div className="sticky top-0 z-40 bg-ink-900 lg:hidden">
       <header className="mx-auto flex max-w-[1200px] items-center px-4 py-3 md:px-8 md:py-4 lg:pt-6">
         <Link href="/" aria-label="Demi's home" className="flex-1 lg:invisible">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -136,11 +182,11 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
                   <p className="mt-2.5 hidden text-sm leading-relaxed text-stone-400 md:block">{itemText(p.items)}</p>
                   <div className="mt-auto pt-3.5">
                     {!ordering ? null : qty > 0 ? (
-                      <Stepper name={p.name} qty={qty} onChange={(n) => setQty(p.id, n)} />
+                      <Stepper name={p.name} qty={qty} onChange={(n) => { if (n > qty) flyToBasket(p.id); setQty(p.id, n); }} />
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setQty(p.id, 1)}
+                        onClick={() => { flyToBasket(p.id); setQty(p.id, 1); }}
                         className="h-11 w-full rounded-full bg-gold-300 text-base font-semibold text-ink-900 transition hover:bg-gold-400"
                         aria-label={`Add ${p.name}`}
                       >
@@ -158,7 +204,7 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
       {/* Basket bar: just above the site's Menu button */}
       {count > 0 && (
         <div className={`fixed inset-x-4 z-[9998] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:inset-x-6 ${menuUp ? "bottom-[92px] sm:bottom-[100px] lg:bottom-6" : "bottom-6"}`}>
-          <div className="mx-auto flex max-w-[1200px] items-center gap-3 rounded-full bg-ink-950 py-1.5 pl-6 pr-1.5 shadow-lg ring-1 ring-white/10">
+          <div ref={barRef} className="mx-auto flex max-w-[1200px] items-center gap-3 rounded-full bg-ink-950 py-1.5 pl-6 pr-1.5 shadow-lg ring-1 ring-white/10">
             <button type="button" onClick={() => setBasketOpen(true)} className="min-w-0 flex-1 text-left">
               <span className="block text-[15px] font-semibold leading-5 text-white">
                 {count} package{count === 1 ? "" : "s"} &middot; {money(subtotal)}

@@ -1,8 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CallButton } from "@/components/CallButton";
+import { BulkPromoSizes } from "@/components/BulkPromoSizes";
 
 // SERVER COMPONENT — fully rendered HTML for maximum SEO
+
+// The Christmas bulk order packages shown here come from admin; refresh every 10 minutes.
+export const revalidate = 600;
+
 export default function HomePage() {
   return (
     <>
@@ -99,7 +104,7 @@ export default function HomePage() {
                   Christmas<br />bulk order.
                 </h3>
                 <p className="mt-4 text-sm text-stone-400 leading-relaxed max-w-[280px]">
-                  Small, medium, or large portions delivered fresh to your home or office. Perfect for family dinners, parties, or work events.</p>
+                  Party packages for 2 to 25 people. Delivered across London or picked up from Cricklewood or Streatham Hill. Order 24 hours ahead.</p>
                 <Link
                   href="/bulk-orders"
                   className="mt-7 inline-flex items-center gap-2 rounded-full bg-gold-300 px-6 py-2.5 text-sm font-semibold text-ink-900 transition hover:bg-gold-400"
@@ -204,36 +209,20 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="card-light">
             <div className="grid md:grid-cols-2 gap-8 items-center">
-              {/* Left — sizes */}
+              {/* Left — three of the packages (from admin) */}
               <div>
-                <div className="grid grid-cols-3 gap-2 sm:gap-4 text-center">
-                  <div>
-                    <p className="text-[clamp(1.25rem,2.5vw,3rem)] font-bold text-stone-900">Small</p>
-                    <p className="text-xs text-stone-500 mt-1">4l</p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">3–5 people</p>
-                  </div>
-                  <div>
-                    <p className="text-[clamp(1.25rem,2.5vw,3rem)] font-bold text-gold-600">Medium</p>
-                    <p className="text-xs text-stone-500 mt-1">7l</p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">6–10 people</p>
-                  </div>
-                  <div>
-                    <p className="text-[clamp(1.25rem,2.5vw,3rem)] font-bold text-stone-900">Large</p>
-                    <p className="text-xs text-stone-500 mt-1">14l</p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">12–20+ people</p>
-                  </div>
-                </div>
+                <BulkPromoSizes />
               </div>
 
               {/* Right — text */}
               <div>
-                <p className="text-[11px] font-semibold tracking-[0.3em] uppercase text-gold-600">Bulk Delivery</p>
+                <p className="text-[11px] font-semibold tracking-[0.3em] uppercase text-gold-600">Christmas bulk orders</p>
                 <h2 className="mt-3 text-3xl font-bold text-stone-900 sm:text-4xl leading-[1.15] tracking-tight">
-                  Catering for<br />any occasion.
+                  Christmas<br />bulk order.
                 </h2>
                 <p className="mt-4 text-sm text-stone-500 leading-relaxed">
-                  Order traditional Nigerian food in bulk. Minimum order &pound;30.
-                  Free delivery over &pound;100. 24-hour advance notice.
+                  Christmas party packages for 2 to 25 people: jollof, fried rice, chicken, fish, puff puff and more.
+                  Delivered across London or picked up. Order 24 hours ahead.
                 </p>
                 <div className="mt-6 flex items-center gap-3 flex-wrap">
                   <Link href="/bulk-orders" className="inline-flex items-center gap-2 rounded-full bg-stone-900 px-7 py-3 text-sm font-semibold text-white transition-all hover:bg-ink-700">
