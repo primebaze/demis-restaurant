@@ -3,8 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { addHistory, getBulkSettings, historyOf, markOrderPaid, orderPayUrl, methodLabel } from "@/lib/bulk-orders-server";
 import { sendPaymentLink, sendCustomerConfirmation } from "@/lib/bulk-orders-email";
-import { refundPayment, siteUrl } from "@/lib/bulk-stripe";
-import { statusSteps, type OrderLine } from "@/lib/bulk-orders";
+import { expireCheckout, refundPayment, siteUrl } from "@/lib/bulk-stripe";
+import { statusSteps, isEmail, type OrderLine } from "@/lib/bulk-orders";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
@@ -48,6 +48,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       break;
     }
     case "markPaid": {
+      if (o.status === "cancelled") return NextResponse.json({ error: "This order is cancelled." }, { status: 409 });
       const method = ["card_machine", "cash", "bank_transfer"].includes(body.method) ? body.method : "card_machine";
       const changed = await markOrderPaid(o.id, { amountPence: o.totalPence, method, by });
       if (!changed) return NextResponse.json({ error: "This order is already paid." }, { status: 409 });
@@ -70,6 +71,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     case "cancel": {
       if (o.status === "cancelled") return NextResponse.json({ error: "Already cancelled." }, { status: 409 });
       let refunded = false;
+      // An unpaid order's card page (or pay link page) is closed so it can't be paid after cancelling.
+      if (o.paymentStatus !== "paid" && o.stripeSessionId) await expireCheckout(o.stripeSessionId);
       if (o.paymentStatus === "paid" && o.stripePaymentIntentId) {
         refunded = await refundPayment(o.stripePaymentIntentId);
         if (!refunded) return NextResponse.json({ error: "The card refund didn't go through, so the order is still active. Try again, or refund it in Stripe." }, { status: 502 });
@@ -87,7 +90,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         if (body[k] !== undefined) data[k] = k === "email" ? str(body[k], max).toLowerCase() : str(body[k], max);
       }
       if (data.name === "") return NextResponse.json({ error: "The name can't be empty." }, { status: 400 });
-      if (data.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email)) return NextResponse.json({ error: "Check the email address." }, { status: 400 });
+      if (data.email && !isEmail(data.email)) return NextResponse.json({ error: "Check the email address." }, { status: 400 });
       if (body.date !== undefined || body.windowStart !== undefined) {
         const date = String(body.date ?? o.date);
         const w = s.windows.find((x) => x.start === String(body.windowStart ?? o.windowStart));

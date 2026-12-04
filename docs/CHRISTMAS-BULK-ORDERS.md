@@ -41,6 +41,14 @@ Phone orders are **New** straight away. They're paid by a card link (`/bulk-orde
 opens a fresh Stripe page each time, turns Paid by itself), marked paid in admin, or paid on
 the day.
 
+## Payment safety
+
+- Opening a pay link again closes the previous Stripe page, so two tabs can't both take a payment.
+- Cancelling an unpaid order closes its open Stripe page.
+- If an extra payment still gets through (already paid, or the order was cancelled), it's
+  refunded automatically and noted on the order (`recordBulkPayment` in `bulk-orders-sync.ts`).
+- Only phone orders have a pay link. Email fields take one plain address (no commas or brackets).
+
 ## Delivery fee
 
 Like Uber Direct: a base fee for the first mile, then a charge for each extra half mile

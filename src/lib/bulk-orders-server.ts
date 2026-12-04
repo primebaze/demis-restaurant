@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import {
   BULK_BRANCHES, BULK_BRANCH_KEYS, CHECKOUT_HOLD_MIN, DEFAULT_SETTINGS, LAUNCH_PACKAGES, MAX_QTY_PER_PACKAGE,
-  deliveryFeePence, drivingMiles, hasEnoughNotice, inDeliveryArea, longDay, normalisePostcode, normaliseSettings,
+  deliveryFeePence, drivingMiles, hasEnoughNotice, isEmail, inDeliveryArea, longDay, normalisePostcode, normaliseSettings,
   orderDays, shortDay, weekday, windowLabel, isBulkBranch,
   type BulkBranch, type BulkSettings, type OrderLine,
 } from "@/lib/bulk-orders";
@@ -250,7 +250,7 @@ export async function validateOrder(d: OrderDraft, s: BulkSettings, opts: { staf
   const phone = clean(d.phone, 30);
   if (!name) throw new OrderError("Please add your name.");
   if (!phone || (phone.match(/\d/g) || []).length < 7) throw new OrderError("Please add a phone number we can call on the day.");
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new OrderError("Please check the email address.");
+  if (email && !isEmail(email)) throw new OrderError("Please check the email address.");
   if (!email && opts.requireEmail !== false) throw new OrderError("Please add your email for the receipt.");
 
   const window = s.windows.find((w) => w.start === d.windowStart);
@@ -311,7 +311,7 @@ export function checkoutLines(o: { items: unknown; deliveryPence: number; distan
 export async function markOrderPaid(orderId: string, p: { sessionId?: string; paymentIntentId?: string; amountPence: number; method: string; by?: string }): Promise<boolean> {
   const order = await prisma.bulkOrder.findUnique({ where: { id: orderId } });
   if (!order) return false;
-  if (order.paymentStatus === "paid") return false;
+  if (order.paymentStatus === "paid" || order.paymentStatus === "refunded" || order.status === "cancelled") return false;
   if (p.amountPence < order.totalPence) {
     console.error(`[Bulk orders] ${order.code}: paid ${p.amountPence}p, expected ${order.totalPence}p`);
     await addHistory(order.id, `Payment of ${p.amountPence / 100} received but the order total is ${order.totalPence / 100}. Check in Stripe.`, p.by || "stripe");

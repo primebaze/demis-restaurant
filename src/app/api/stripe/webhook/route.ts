@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import Stripe from "stripe";
 import { sendBookingConfirmation, sendAdminNewBooking } from "@/lib/email";
-import { markOrderPaid } from "@/lib/bulk-orders-server";
-import { sendPaidEmails } from "@/lib/bulk-orders-email";
+import { recordBulkPayment } from "@/lib/bulk-orders-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -66,15 +65,8 @@ export async function POST(req: Request) {
           where: { id: orderId, status: "pending_payment", stripeSessionId: session.id },
           data: { status: "expired" },
         });
-      } else if (session.payment_status === "paid") {
-        const order = await prisma.bulkOrder.findUnique({ where: { id: orderId }, select: { source: true } });
-        const changed = await markOrderPaid(orderId, {
-          sessionId: session.id,
-          paymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || "",
-          amountPence: session.amount_total ?? 0,
-          method: order?.source === "phone" ? "card_link" : "card_online",
-        });
-        if (changed) await sendPaidEmails(orderId);
+      } else {
+        await recordBulkPayment(session);
       }
     } catch (error) {
       console.error("[Stripe Webhook] Bulk order update failed:", orderId, error);

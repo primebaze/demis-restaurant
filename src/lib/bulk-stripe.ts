@@ -73,12 +73,27 @@ export async function getCheckout(sessionId: string): Promise<Stripe.Checkout.Se
   }
 }
 
-/** Full refund of a card payment. */
+/**
+ * Closes a Checkout Session that's still open, so it can't be paid any more (an older pay link
+ * page, or an order that was cancelled). Already paid or expired sessions are left alone.
+ */
+export async function expireCheckout(sessionId: string): Promise<void> {
+  const stripe = bulkStripe();
+  if (!stripe || !sessionId) return;
+  try {
+    const s = await stripe.checkout.sessions.retrieve(sessionId);
+    if (s.status === "open") await stripe.checkout.sessions.expire(sessionId);
+  } catch (e) {
+    console.error("[Bulk orders] Could not close checkout session", sessionId, e);
+  }
+}
+
+/** Full refund of a card payment. The idempotency key means a repeat call never refunds twice. */
 export async function refundPayment(paymentIntentId: string): Promise<boolean> {
   const stripe = bulkStripe();
   if (!stripe || !paymentIntentId) return false;
   try {
-    await stripe.refunds.create({ payment_intent: paymentIntentId });
+    await stripe.refunds.create({ payment_intent: paymentIntentId }, { idempotencyKey: `bulk-refund-${paymentIntentId}` });
     return true;
   } catch (e) {
     console.error("[Bulk orders] Refund failed", paymentIntentId, e);

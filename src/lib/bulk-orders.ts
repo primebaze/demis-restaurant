@@ -88,6 +88,11 @@ export const LAUNCH_PACKAGES = [
 /** Most of one package in a single order (stops typos like 100). */
 export const MAX_QTY_PER_PACKAGE = 20;
 
+/** One plain email address. Commas, semicolons, brackets and quotes are refused, so a field can't name extra recipients. */
+export function isEmail(v: string): boolean {
+  return v.length <= 120 && /^[^@\s,;:<>()[\]"\\]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
+}
+
 // ── Settings ──
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
