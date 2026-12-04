@@ -302,7 +302,7 @@ export default async function BlogPostPage({
 
         {/* Author Bio */}
         {post.author.bio && (
-          <div className="mt-14 p-6 bg-ink-800 border border-white/5 rounded-2xl">
+          <div className="mt-14 p-6 bg-ink-800 rounded-2xl">
             <div className="flex items-center gap-4">
               {post.author.avatarUrl && (
                 <img
@@ -330,7 +330,7 @@ export default async function BlogPostPage({
             <div className="grid sm:grid-cols-3 gap-6">
               {related.map((r) => (
                 <Link key={r.slug} href={`/blog/${r.slug}`} className="group">
-                  <article className="h-full bg-ink-800 border border-white/5 rounded-2xl overflow-hidden hover:border-white/10 transition">
+                  <article className="h-full bg-ink-800 rounded-2xl overflow-hidden transition">
                     {r.featuredImage && (
                       <div className="aspect-[16/9] overflow-hidden relative">
                         <Image

@@ -91,7 +91,7 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="grid md:grid-cols-2 gap-5">
             {/* Bulk Order card */}
-            <div className="group relative rounded-[1.75rem] border border-white/[0.08] p-8 sm:p-10 overflow-hidden transition-colors duration-300 hover:border-gold-300/20">
+            <div className="group relative rounded-[1.75rem] bg-ink-800 p-8 sm:p-10 overflow-hidden">
               <div className="relative">
                 <div className="w-12 h-12 rounded-2xl bg-gold-300/10 flex items-center justify-center mb-7">
                   <svg className="text-gold-300" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg>
@@ -111,7 +111,7 @@ export default function HomePage() {
             </div>
 
             {/* Dine In card */}
-            <div className="group relative rounded-[1.75rem] border border-white/[0.08] p-8 sm:p-10 overflow-hidden transition-colors duration-300 hover:border-gold-300/20">
+            <div className="group relative rounded-[1.75rem] bg-ink-800 p-8 sm:p-10 overflow-hidden">
               <div className="relative">
                 <div className="w-12 h-12 rounded-2xl bg-gold-300/10 flex items-center justify-center mb-7">
                   <svg className="text-gold-300" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
@@ -207,7 +207,7 @@ export default function HomePage() {
             <div>
               <div>
                 <h2 className="text-3xl font-bold text-stone-900 sm:text-4xl leading-[1.15] tracking-tight">
-                  Christmas<br />bulk order.
+                  Christmas<svg aria-hidden="true" viewBox="0 0 64 64" className="-ml-[0.12em] inline-block h-[0.7em] w-[0.7em] -translate-y-[0.5em] rotate-[22deg] align-baseline"><path d="M12 44 C14 26 24 12 40 10 C50 9 56 16 54 26 C52 20 46 18 42 22 C36 28 38 38 40 44 Z" fill="#C8102E" /> <path d="M40 10 C47 9 53 14 54 22 C51 18 46 17 43 20 Z" fill="#A00C24" /> <rect x="8" y="42" width="38" height="12" rx="6" fill="#E7E1D7" /> <circle cx="54" cy="30" r="6" fill="#E7E1D7" /></svg><br />bulk order.
                 </h2>
                 <p className="mt-4 text-sm text-stone-500 leading-relaxed">
                   Party packages for 2 to 25 people. Order 24 hours ahead.
@@ -252,7 +252,7 @@ export default function HomePage() {
           {/* Event cards — large, vibrant, with colour pops */}
           <div className="grid gap-5">
             {/* Afrobeats Night */}
-            <div className="group relative rounded-3xl overflow-hidden bg-gradient-to-br from-gold-300/20 via-gold-900/30 to-ink-900 border border-gold-300/20 p-7 sm:p-9 transition-all duration-500 hover:border-gold-300/40 hover:shadow-[0_0_40px_rgba(232,204,156,0.12)]">
+            <div className="group relative rounded-3xl overflow-hidden bg-ink-800 p-7 sm:p-9">
               <p className="text-[10px] font-bold tracking-[0.25em] uppercase text-gold-300">Every Friday</p>
               <h3 className="mt-2 text-2xl sm:text-3xl font-extrabold text-white leading-tight">
                 Live Afrobeats&nbsp;Night
@@ -273,7 +273,7 @@ export default function HomePage() {
           </div>
 
           {/* Private Hire + CTA row */}
-          <div className="mt-5 rounded-3xl border border-gold-300/15 bg-gradient-to-r from-gold-300/10 via-ink-700/60 to-gold-300/10 p-7 sm:p-9 flex flex-col sm:flex-row items-center gap-6 sm:gap-10">
+          <div className="mt-5 rounded-3xl bg-ink-800 p-7 sm:p-9 flex flex-col sm:flex-row items-center gap-6 sm:gap-10">
             <div className="flex-1 text-center sm:text-left">
               <h3 className="mt-2 text-xl sm:text-2xl font-extrabold text-white">
                 Private Hire &amp; Celebrations
@@ -284,7 +284,7 @@ export default function HomePage() {
             </div>
             <Link
               href="/contact"
-              className="shrink-0 inline-flex items-center gap-2 rounded-full bg-gold-300 px-8 py-3.5 text-sm font-bold text-ink-900 hover:bg-gold-200 transition-all shadow-lg hover:shadow-gold-300/30"
+              className="shrink-0 inline-flex items-center gap-2 rounded-full bg-gold-300 px-8 py-3.5 text-sm font-bold text-ink-900 hover:bg-gold-200 transition-all"
             >
               Enquire Now &rarr;
             </Link>

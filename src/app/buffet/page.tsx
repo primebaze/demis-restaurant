@@ -273,7 +273,7 @@ export default function BuffetPage() {
               </div>
 
               {/* Bank details */}
-              <div className="rounded-xl bg-ink-900 border border-white/[0.06] overflow-hidden">
+              <div className="rounded-xl bg-ink-900 overflow-hidden">
                 <div className="px-6 py-4 border-b border-white/[0.06] bg-white/[0.02]">
                   <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-gold-300/70">
                     Bank Details

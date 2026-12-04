@@ -54,7 +54,7 @@ export default function EventsPage() {
             <p className="section-label">This Christmas</p>
             <h2 className="mt-3 heading-lg">Christmas Eve at Demi&apos;s.</h2>
           </div>
-          <div className="overflow-hidden rounded-2xl border border-white/[0.06] bg-ink-800 sm:grid sm:grid-cols-[0.8fr_1.2fr]">
+          <div className="overflow-hidden rounded-2xl bg-ink-800 sm:grid sm:grid-cols-[0.8fr_1.2fr]">
             <div className="relative aspect-[4/5] sm:aspect-auto sm:min-h-[380px]">
               <Image
                 src="/christmas/hero.webp"
@@ -99,7 +99,7 @@ export default function EventsPage() {
 
           <div className="grid md:grid-cols-2 gap-6">
             {/* Afrobeats Friday */}
-            <div className="rounded-2xl border border-white/[0.06] bg-ink-800 p-8 sm:p-10">
+            <div className="rounded-2xl bg-ink-800 p-8 sm:p-10">
               <div className="flex items-center gap-3 mb-5">
                 <div>
                   <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-300">Every Friday</p>
@@ -126,7 +126,7 @@ export default function EventsPage() {
             </div>
 
             {/* Sunday Buffet */}
-            <div className="rounded-2xl border border-white/[0.06] bg-ink-800 p-8 sm:p-10">
+            <div className="rounded-2xl bg-ink-800 p-8 sm:p-10">
               <div className="flex items-center gap-3 mb-5">
                 <div>
                   <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-300">Every Sunday</p>
@@ -151,7 +151,7 @@ export default function EventsPage() {
             </div>
 
             {/* Sunday Feast */}
-            <div className="rounded-2xl border border-white/[0.06] bg-ink-800 p-8 sm:p-10">
+            <div className="rounded-2xl bg-ink-800 p-8 sm:p-10">
               <div className="flex items-center gap-3 mb-5">
                 <div>
                   <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-300">Every Sunday</p>

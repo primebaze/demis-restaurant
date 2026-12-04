@@ -46,7 +46,7 @@ export function StickyBook({ price, when }: { price: number; when: string }) {
       } ${show ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"}`}
     >
       {/* Solid, and the same pill shape as the Menu button below it, so nothing shows through. */}
-      <div className="flex items-center gap-3 rounded-full border border-white/10 bg-ink-700 py-1.5 pl-6 pr-1.5 shadow-lg">
+      <div className="flex items-center gap-3 rounded-full bg-ink-700 py-1.5 pl-6 pr-1.5">
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold leading-5 text-white">
             £{price} <span className="font-normal text-stone-400">per person</span>

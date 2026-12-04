@@ -145,7 +145,7 @@ export default async function BlogPage({
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
             {posts.map((post) => (
               <Link key={post.slug} href={`/blog/${post.slug}`} className="group">
-                <article className="bg-ink-800 border border-white/5 rounded-2xl overflow-hidden hover:border-white/10 transition">
+                <article className="bg-ink-800 rounded-2xl overflow-hidden transition">
                   {post.featuredImage && (
                     <div className="aspect-[16/9] overflow-hidden relative">
                       <Image

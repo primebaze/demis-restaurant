@@ -236,7 +236,7 @@ export default function BookingPayPage() {
     <div className="min-h-[80vh] flex items-center justify-center">
       <section className="py-16 sm:py-24">
         <div className="mx-auto max-w-lg px-4 sm:px-6">
-          <div className="rounded-3xl border border-white/[0.06] bg-ink-800 p-6 sm:p-10">
+          <div className="rounded-3xl bg-ink-800 p-6 sm:p-10">
             <Suspense
               fallback={
                 <div className="text-center py-16">

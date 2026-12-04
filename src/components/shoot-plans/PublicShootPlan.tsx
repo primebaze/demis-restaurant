@@ -163,7 +163,7 @@ export default function PublicShootPlan({
             Checking access…
           </p>
         ) : state === "locked" ? (
-          <section className="mx-auto my-16 max-w-md rounded-2xl border border-white/[0.06] bg-ink-900 p-6 sm:p-8">
+          <section className="mx-auto my-16 max-w-md rounded-2xl bg-ink-900 p-6 sm:p-8">
             <LockKeyhole
               size={28}
               className="mb-5 text-gold-300"

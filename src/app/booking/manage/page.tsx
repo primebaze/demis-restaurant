@@ -121,7 +121,7 @@ function ManageContent() {
       </div>
 
       {/* Booking details */}
-      <div className="rounded-2xl border border-white/[0.06] bg-ink-700 divide-y divide-white/[0.04]">
+      <div className="rounded-2xl bg-ink-700 divide-y divide-white/[0.04]">
         <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.04]">
           <div className="p-5">
             <p className="text-xs text-stone-500 uppercase tracking-wider mb-1">Location</p>
@@ -212,7 +212,7 @@ export default function ManageBookingPage() {
 
       <section className="pb-20 sm:pb-28">
         <div className="mx-auto max-w-lg md:max-w-xl lg:max-w-2xl px-4 sm:px-6">
-          <div className="rounded-3xl border border-white/[0.06] bg-ink-800 p-6 sm:p-8">
+          <div className="rounded-3xl bg-ink-800 p-6 sm:p-8">
             <Suspense fallback={<div className="text-center py-12"><div className="w-8 h-8 border-2 border-gold-300/30 border-t-gold-300 rounded-full animate-spin mx-auto" /></div>}>
               <ManageContent />
             </Suspense>

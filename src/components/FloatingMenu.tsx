@@ -55,9 +55,6 @@ export function FloatingMenu() {
   const linkRefs = useRef(new Map<string, HTMLElement>());
   const [pill, setPill] = useState({ left: 0, width: 0, opacity: 0 });
 
-  /* ── Cursor spotlight ── */
-  const [spotlightX, setSpotlightX] = useState(-200);
-  const [spotlightVisible, setSpotlightVisible] = useState(false);
 
   /* ── Hide on admin pages ── */
   const isAdmin = pathname.startsWith("/admin");
@@ -151,15 +148,6 @@ export function FloatingMenu() {
 
   function handleNavLeave() {
     moveToActive();
-    setSpotlightVisible(false);
-  }
-
-  function handleNavMouseMove(e: React.MouseEvent) {
-    const navEl = desktopNavRef.current;
-    if (!navEl) return;
-    const bounds = navEl.getBoundingClientRect();
-    setSpotlightX(e.clientX - bounds.left);
-    setSpotlightVisible(true);
   }
 
   if (isAdmin) return null;
@@ -187,24 +175,12 @@ export function FloatingMenu() {
               <img src="/logo.png" alt="Demi's Nigerian Restaurant" className="h-7 w-auto transition-opacity duration-300 group-hover:opacity-80" />
             </Link>
 
-            {/* Centre nav links with sliding pill + spotlight */}
+            {/* Centre nav links with sliding pill */}
             <nav
               ref={desktopNavRef}
               onMouseLeave={handleNavLeave}
-              onMouseMove={handleNavMouseMove}
               className="relative flex items-center gap-0.5"
             >
-              {/* Cursor spotlight glow */}
-              <div
-                className="absolute inset-y-0 w-40 -z-0 pointer-events-none transition-opacity duration-300"
-                style={{
-                  left: spotlightX - 80,
-                  opacity: spotlightVisible ? 1 : 0,
-                  background:
-                    "radial-gradient(ellipse 80px 40px at center, rgba(232,204,156,0.07) 0%, transparent 100%)",
-                }}
-              />
-
               {/* Sliding pill background */}
               <div
                 className="absolute h-9 rounded-full -z-0 transition-all duration-[350ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
@@ -213,10 +189,6 @@ export function FloatingMenu() {
                   width: pill.width,
                   opacity: pill.opacity,
                   background: "rgba(232,204,156,0.08)",
-                  boxShadow:
-                    pill.opacity > 0
-                      ? "inset 0 0 0 1px rgba(232,204,156,0.08)"
-                      : "none",
                 }}
               />
 
@@ -258,7 +230,7 @@ export function FloatingMenu() {
                     >
                       {link.label}
                       {active && (
-                        <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-gold-300 shadow-[0_0_6px_rgba(232,204,156,0.6)]" />
+                        <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-gold-300" />
                       )}
                     </LinkTag>
                   </span>
@@ -269,7 +241,7 @@ export function FloatingMenu() {
             {/* Reserve CTA */}
             <Link
               href="/booking"
-              className="group relative shrink-0 px-6 py-2.5 rounded-full text-[13px] font-semibold tracking-[0.03em] transition-all duration-300 overflow-hidden active:scale-[0.97] bg-gold-300 text-stone-900 hover:shadow-[0_0_24px_rgba(232,204,156,0.35)]"
+              className="group relative shrink-0 px-6 py-2.5 rounded-full text-[13px] font-semibold tracking-[0.03em] transition-all duration-300 overflow-hidden active:scale-[0.97] bg-gold-300 text-stone-900 hover:bg-gold-200"
             >
               <span className="relative z-10">Reserve</span>
               {/* Shimmer sweep on hover */}

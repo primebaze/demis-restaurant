@@ -13,7 +13,6 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
   const [basketOpen, setBasketOpen] = useState(false);
   const anyDay = data.days.some((d) => d.available);
   const ordering = data.open && anyDay && (data.delivery.on || data.pickup.length > 0);
-  const banner = data.packages.find((p) => p.photo.includes("owambe"))?.photo || data.packages[data.packages.length - 1]?.photo;
 
   // The basket bar sits just above the site's Menu button, which hides while scrolling down.
   const [menuUp, setMenuUp] = useState(true);
@@ -112,24 +111,23 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
           </p>
         )}
 
-        {/* Banner */}
-        <section aria-labelledby="hero-h" className="mt-1 overflow-hidden rounded-[20px] bg-ink-800 md:mt-1 md:flex md:h-[280px]">
-          {banner && (
-            <div className="relative h-[104px] md:order-2 md:h-full md:w-[440px] md:shrink-0">
-              <Image src={banner} alt="Christmas party trays: jollof rice, chicken, pepper soup, plantain and fried rice" fill priority sizes="(min-width: 768px) 440px, 100vw" className="object-contain px-4 pt-3 md:px-0 md:py-5 md:pr-7" />
-            </div>
-          )}
-          <div className="px-[18px] pb-[18px] pt-2.5 md:flex md:flex-1 md:flex-col md:justify-center md:px-12 md:py-10">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-gold-300 md:text-xs">Christmas bulk orders</p>
-            <h1 id="hero-h" className="mt-2 text-[clamp(21px,6.2vw,26px)] font-semibold leading-[1.12] tracking-[-0.025em] text-white md:mt-3.5 md:text-[44px] md:leading-[1.05]">
-              Hosting Christmas?
-              <br />
-              Let Demi&rsquo;s do the cooking.
-            </h1>
-            <p className="mt-2 text-[13px] text-stone-400 md:mt-3.5 md:text-base">
-              Order {data.noticeHours} hours ahead &middot; London delivery or pick up<span className="hidden md:inline"> &middot; Pay online</span>
-            </p>
-          </div>
+        {/* Banner: one designed image (text is in the alt), title and details as text below */}
+        <section aria-labelledby="hero-h" className="mt-1">
+          <Image
+            src="/christmas/bulk/banner.webp"
+            alt="Hosting Christmas? Let Demi's do the cooking."
+            width={2400}
+            height={760}
+            priority
+            sizes="(min-width: 1200px) 1136px, 100vw"
+            className="h-auto w-full rounded-[20px]"
+          />
+          <h1 id="hero-h" className="mt-5 text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] text-white md:mt-7 md:text-[36px]">
+            Christmas bulk orders
+          </h1>
+          <p className="mt-1.5 text-[14px] text-stone-400 md:mt-2 md:text-base">
+            Order {data.noticeHours} hours ahead &middot; London delivery or pick up<span className="hidden md:inline"> &middot; Pay online</span>
+          </p>
         </section>
 
         {!ordering && (
@@ -204,7 +202,7 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
       {/* Basket bar: just above the site's Menu button */}
       {count > 0 && (
         <div className={`fixed inset-x-4 z-[9998] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:inset-x-6 ${menuUp ? "bottom-[92px] sm:bottom-[100px] lg:bottom-6" : "bottom-6"}`}>
-          <div ref={barRef} className="mx-auto flex max-w-[1200px] items-center gap-3 rounded-full bg-ink-950 py-1.5 pl-6 pr-1.5 shadow-lg ring-1 ring-white/10">
+          <div ref={barRef} className="mx-auto flex max-w-[1200px] items-center gap-3 rounded-full bg-ink-700 py-1.5 pl-6 pr-1.5">
             <button type="button" onClick={() => setBasketOpen(true)} className="min-w-0 flex-1 text-left">
               <span className="block text-[15px] font-semibold leading-5 text-white">
                 {count} package{count === 1 ? "" : "s"} &middot; {money(subtotal)}

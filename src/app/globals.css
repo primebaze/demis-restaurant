@@ -109,7 +109,7 @@
 
   /* ── Generic card ── */
   .card-dark {
-    @apply rounded-[1.75rem] border border-white/10 bg-ink-800 p-6 sm:p-8;
+    @apply rounded-[1.75rem] bg-ink-800 p-6 sm:p-8;
   }
 
   .card-light {
