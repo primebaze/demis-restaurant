@@ -61,6 +61,8 @@ export function FloatingMenu() {
 
   /* ── Hide on admin pages ── */
   const isAdmin = pathname.startsWith("/admin");
+  // Pages with a plain background (no photo at the top) get a solid bar in the page colour, so no shading shows.
+  const flatHeader = pathname.startsWith("/bulk-orders");
 
   const isActive = useCallback(
     (href: string) => {
@@ -176,7 +178,9 @@ export function FloatingMenu() {
       >
         <div
           className={`relative transition-all duration-500 ${
-            scrolled
+            flatHeader
+              ? "bg-ink-900"
+              : scrolled
               ? "bg-ink-900/80 backdrop-blur-2xl shadow-[0_4px_30px_rgba(0,0,0,0.3)]"
               : "bg-gradient-to-b from-black/60 via-black/25 to-transparent"
           }`}

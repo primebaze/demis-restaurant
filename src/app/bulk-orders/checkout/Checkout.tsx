@@ -252,7 +252,8 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
 
   return (
     <div className="pb-36 md:pb-16">
-      <header className="mx-auto hidden max-w-[1120px] items-center px-8 pt-6 md:flex">
+      <div className="sticky top-0 z-40 hidden bg-ink-900 md:block">
+      <header className="mx-auto flex max-w-[1120px] items-center px-8 py-5">
         <Link href="/bulk-orders" className="inline-flex flex-1 items-center gap-1.5 text-sm text-stone-400 hover:text-white">
           <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.8} /> Packages
         </Link>
@@ -262,9 +263,10 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
         </Link>
         <span className="flex-1" />
       </header>
+      </div>
 
       <main className="mx-auto max-w-[1120px] px-4 pt-3.5 md:px-8 md:pt-4">
-        <div className="flex items-center gap-2.5">
+        <div className="sticky top-0 z-30 -mx-4 flex items-center gap-2.5 bg-ink-900 px-4 py-2 md:static md:mx-0 md:px-0 md:py-0">
           <Link href="/bulk-orders" aria-label="Back to packages" className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-700 md:hidden">
             <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.8} />
           </Link>
@@ -299,7 +301,7 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
             </div>
           </section>
 
-          <aside aria-label="Your order" className="rounded-[20px] bg-ink-800 p-4 md:sticky md:top-6 md:p-6">
+          <aside aria-label="Your order" className="rounded-[20px] bg-ink-800 p-4 md:sticky md:top-[92px] md:p-6">
             {summary}
             {TURNSTILE_SITE_KEY && <div ref={widgetRef} className="mt-4 flex justify-center" />}
             {TURNSTILE_SITE_KEY && checkFailed && (
