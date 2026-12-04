@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ChevronRight, ShoppingBag } from "lucide-react";
@@ -28,6 +28,11 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  const peopleRow = useRef<HTMLDivElement>(null);
+  const packageRow = useRef<HTMLDivElement>(null);
+  useDragScroll(peopleRow);
+  useDragScroll(packageRow);
 
   const jump = (id: string) => document.getElementById(`pkg-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
 
@@ -91,9 +96,9 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
         <section aria-labelledby="people-h" className="mt-6 md:mt-10">
           <div className="flex items-center gap-2">
             <h2 id="people-h" className="text-xl font-semibold tracking-[-0.01em]">How many people?</h2>
-            <ChevronRight className="hidden h-6 w-6 rounded-full bg-ink-700 p-1 text-white max-md:block" strokeWidth={2.2} aria-hidden />
+            <NextButton row={peopleRow} label="More sizes" />
           </div>
-          <div className="-mx-4 mt-3 flex gap-3.5 overflow-x-auto px-4 pb-1 md:mx-0 md:mt-4 md:gap-7 md:px-0 [scrollbar-width:none]">
+          <div ref={peopleRow} className="-mx-4 mt-3 flex gap-3.5 overflow-x-auto px-4 pb-1 md:mx-0 md:mt-4 md:gap-7 md:px-0 [scrollbar-width:none]">
             {data.packages.map((p) => (
               <button
                 key={p.id}
@@ -112,9 +117,9 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
         <section aria-labelledby="pk-h" className="mt-6 md:mt-11">
           <div className="flex items-center gap-2">
             <h2 id="pk-h" className="text-xl font-semibold tracking-[-0.01em]">Packages</h2>
-            <ChevronRight className="hidden h-6 w-6 rounded-full bg-ink-700 p-1 text-white max-md:block" strokeWidth={2.2} aria-hidden />
+            <NextButton row={packageRow} label="More packages" />
           </div>
-          <div className="-mx-4 mt-3 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:mt-4 md:grid md:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] md:gap-5 md:overflow-visible md:px-0 [scrollbar-width:none]">
+          <div ref={packageRow} className="-mx-4 mt-3 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:mt-4 md:grid md:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] md:gap-5 md:overflow-visible md:px-0 [scrollbar-width:none]">
             {data.packages.map((p) => {
               const qty = basket[p.id] || 0;
               return (
@@ -167,4 +172,81 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
       <BasketPanel open={basketOpen} onClose={() => setBasketOpen(false)} lines={lines} subtotal={subtotal} setQty={setQty} checkoutHref="/bulk-orders/checkout" />
     </div>
   );
+}
+
+/** The › next to a heading: moves its row along by most of a screen (only where the row scrolls). */
+function NextButton({ row, label }: { row: RefObject<HTMLDivElement>; label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={() => {
+        const el = row.current;
+        if (!el) return;
+        const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+        el.scrollTo({ left: atEnd ? 0 : el.scrollLeft + el.clientWidth * 0.8, behavior: "smooth" });
+      }}
+      className="flex h-7 w-7 items-center justify-center rounded-full bg-ink-700 text-white transition hover:bg-ink-600 md:hidden"
+    >
+      <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+    </button>
+  );
+}
+
+/**
+ * Lets a mouse drag a sideways row, the way a finger swipes it on a phone. Touch is left to
+ * the browser. A drag doesn't count as a click on the card underneath it.
+ */
+function useDragScroll(ref: RefObject<HTMLDivElement>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let startX = 0;
+    let startLeft = 0;
+    let down = false;
+    let moved = false;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+      down = true;
+      moved = false;
+      startX = e.clientX;
+      startLeft = el.scrollLeft;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 5) return;
+      if (!moved) {
+        moved = true;
+        el.style.scrollSnapType = "none"; // snapping fights a mouse drag
+        el.style.cursor = "grabbing";
+        el.style.userSelect = "none";
+      }
+      el.scrollLeft = startLeft - dx;
+    };
+    const onUp = () => {
+      if (!down) return;
+      down = false;
+      el.style.cursor = "";
+      el.style.userSelect = "";
+      el.style.scrollSnapType = "";
+    };
+    const onClick = (e: MouseEvent) => {
+      if (moved) {
+        e.preventDefault();
+        e.stopPropagation();
+        moved = false;
+      }
+    };
+    el.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    el.addEventListener("click", onClick, true);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      el.removeEventListener("click", onClick, true);
+    };
+  }, [ref]);
 }
