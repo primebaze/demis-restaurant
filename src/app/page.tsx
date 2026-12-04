@@ -96,15 +96,16 @@ export default function HomePage() {
                   <svg className="text-gold-300" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-bold text-white leading-tight tracking-tight">
-                  Order bulk<br />meals.
+                  Christmas<br />bulk order.
                 </h3>
                 <p className="mt-4 text-sm text-stone-400 leading-relaxed max-w-[280px]">
                   Small, medium, or large portions delivered fresh to your home or office. Perfect for family dinners, parties, or work events.</p>
-                <span
-                  className="mt-7 inline-flex items-center gap-2 rounded-full bg-gold-300/40 px-6 py-2.5 text-sm font-semibold text-stone-900/50 cursor-not-allowed"
+                <Link
+                  href="/bulk-orders"
+                  className="mt-7 inline-flex items-center gap-2 rounded-full bg-gold-300 px-6 py-2.5 text-sm font-semibold text-ink-900 transition hover:bg-gold-400"
                 >
-                  Coming Soon
-                </span>
+                  Order
+                </Link>
               </div>
             </div>
 
@@ -235,9 +236,9 @@ export default function HomePage() {
                   Free delivery over &pound;100. 24-hour advance notice.
                 </p>
                 <div className="mt-6 flex items-center gap-3 flex-wrap">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-stone-900/40 px-7 py-3 text-sm font-semibold text-white/50 cursor-not-allowed">
-                    Coming Soon
-                  </span>
+                  <Link href="/bulk-orders" className="inline-flex items-center gap-2 rounded-full bg-stone-900 px-7 py-3 text-sm font-semibold text-white transition-all hover:bg-ink-700">
+                    Order
+                  </Link>
                   <a href="tel:02039046977" className="inline-flex items-center gap-2 rounded-full border-2 border-stone-300 px-6 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-100 transition-all">
                     Call to Order
                   </a>
