@@ -1,9 +1,8 @@
 import { listPackages } from "@/lib/bulk-orders-server";
-import { money } from "@/lib/bulk-orders";
 
 /**
  * Home page: three Christmas bulk order packages (smallest, a middle one, largest), read from
- * the packages in admin so prices stay in step. Shows nothing if the packages can't be read.
+ * the packages in admin so names stay in step. Shows nothing if the packages can't be read.
  */
 /** "20 to 25" → "20+", "4" → "4". */
 function short(serves: string): string {
@@ -12,7 +11,7 @@ function short(serves: string): string {
 }
 
 export async function BulkPromoSizes() {
-  let pkgs: { id: string; name: string; serves: string; pricePence: number }[] = [];
+  let pkgs: { id: string; name: string; serves: string }[] = [];
   try {
     pkgs = await listPackages({ activeOnly: true });
   } catch {
@@ -26,7 +25,6 @@ export async function BulkPromoSizes() {
         <div key={p.id}>
           <p className={`text-[clamp(1.25rem,2.5vw,3rem)] font-bold ${i === 1 ? "text-gold-600" : "text-stone-900"}`}>For {short(p.serves)}</p>
           <p className="mt-1 text-xs text-stone-500">{p.name}</p>
-          <p className="mt-0.5 text-[11px] text-stone-400">{money(p.pricePence)}</p>
         </div>
       ))}
     </div>
