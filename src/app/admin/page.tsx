@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Mail, Phone, StickyNote, Users } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Mail, Phone, ShoppingBag, StickyNote, Users } from "lucide-react";
 import { PageHead, Tag, btn, statusLabel, statusTone } from "@/components/admin/ui";
 import EmailSuggestions from "@/components/admin/EmailSuggestions";
 
@@ -19,6 +19,8 @@ interface TodayBooking {
   status: string;
   notes: string;
   type: string;
+  href?: string;
+  packages?: string;
 }
 
 interface EventDay {
@@ -211,10 +213,17 @@ export default function AdminDashboard() {
                           <span className="truncate">{b.notes || "No requirements"}</span>
                         </span>
                       </span>
-                      <span className="inline-flex items-center gap-1 text-sm">
-                        <Users className="h-4 w-4" strokeWidth={1.5} />
-                        {b.partySize}
-                      </span>
+                      {b.packages ? (
+                        <span className="inline-flex items-center gap-1 text-sm" title={b.packages}>
+                          <ShoppingBag className="h-4 w-4" strokeWidth={1.5} />
+                          {b.packages.split(", ").length}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-sm">
+                          <Users className="h-4 w-4" strokeWidth={1.5} />
+                          {b.partySize}
+                        </span>
+                      )}
                       <span className="hidden md:block truncate text-[13px] font-light text-white/85">{b.location}</span>
                       <ChevronDown className="bk-chev h-4 w-4 opacity-70" strokeWidth={1.75} />
                     </div>
@@ -223,6 +232,12 @@ export default function AdminDashboard() {
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3 pl-0 md:pl-[66px] text-xs font-light">
                           <span><span className="opacity-70">Code</span> {b.confirmationCode}</span>
                           <span><span className="opacity-70">Time</span> {b.slot}</span>
+                          {b.packages && <span><span className="opacity-70">Packages</span> {b.packages}</span>}
+                          {b.href && (
+                            <a href={b.href} onClick={(e) => e.stopPropagation()} className="underline underline-offset-2">
+                              Open
+                            </a>
+                          )}
                           <span className="md:hidden"><span className="opacity-70">Where</span> {b.location}</span>
                           <Tag tone={statusTone(b.status)}>{statusLabel(b.status)}</Tag>
                           <span className="ml-auto flex gap-1.5" onClick={(e) => e.stopPropagation()}>

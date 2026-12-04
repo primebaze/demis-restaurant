@@ -316,7 +316,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
                 setSelectedLocation(loc);
                 setStep(1);
               }}
-              className="text-left p-6 rounded-2xl border border-white/[0.06] bg-ink-700 hover:border-gold-300/30 hover:bg-ink-600 transition-all"
+              className="text-left p-6 rounded-2xl bg-ink-700 hover:bg-ink-600 transition-all"
             >
               <h3 className="text-lg font-bold text-white">{loc.name}</h3>
               <p className="text-sm text-stone-400 mt-1">{loc.address}</p>
@@ -333,7 +333,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
           {/* Christmas Eve shortcut */}
           <a
             href="/christmas-eve"
-            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl border border-white/[0.06] bg-ink-700 hover:border-gold-300/30 hover:bg-ink-600 transition-all"
+            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl bg-ink-700 hover:bg-ink-600 transition-all"
           >
             <div>
               <div className="flex items-center gap-2 mb-1">
@@ -349,7 +349,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
           {/* Sunday buffet shortcut */}
           <a
             href="/sunday-buffet"
-            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl border border-white/[0.06] bg-ink-700 hover:border-gold-300/30 hover:bg-ink-600 transition-all"
+            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl bg-ink-700 hover:bg-ink-600 transition-all"
           >
             <div>
               <p className="text-[10px] uppercase tracking-widest text-stone-500 font-semibold mb-1">Every Sunday</p>
@@ -362,7 +362,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
           {/* Sunday Feast shortcut */}
           <a
             href="/sunday-feast"
-            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl border border-white/[0.06] bg-ink-700 hover:border-gold-300/30 hover:bg-ink-600 transition-all"
+            className="sm:col-span-2 group flex items-center justify-between gap-4 text-left p-6 rounded-2xl bg-ink-700 hover:bg-ink-600 transition-all"
           >
             <div>
               <div className="flex items-center gap-2 mb-1">
@@ -746,7 +746,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
         <h2 className="text-xl font-bold text-white mb-2">Confirm your booking</h2>
         <p className="text-sm text-stone-400 mb-6">Please review the details below.</p>
 
-        <div className="rounded-2xl border border-white/[0.06] bg-ink-700 divide-y divide-white/[0.04]">
+        <div className="rounded-2xl bg-ink-700 divide-y divide-white/[0.04]">
           <div className="p-5">
             <p className="text-xs text-stone-500 uppercase tracking-wider mb-1">Location</p>
             <p className="text-sm font-semibold text-white">{selectedLocation?.name}</p>
@@ -872,7 +872,7 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
           A confirmation email has been sent to your inbox.
         </p>
 
-        <div className="rounded-2xl border border-white/[0.06] bg-ink-700 p-6 text-left max-w-sm mx-auto">
+        <div className="rounded-2xl bg-ink-700 p-6 text-left max-w-sm mx-auto">
           <div className="mb-4">
             <p className="text-xs text-stone-500 uppercase tracking-wider">Confirmation Code</p>
             <p className="text-xl font-bold text-gold-300 mt-1">{bookingResult.confirmationCode}</p>

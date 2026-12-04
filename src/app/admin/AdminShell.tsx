@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarCheck, CalendarDays, ChefHat, ClipboardCheck, Clock, DoorOpen, Drumstick, LayoutGrid,
-  Gift, LogOut, Menu, MailCheck, Megaphone, MousePointerClick, Settings2, Soup, Users, UtensilsCrossed, Video, ArrowUpRight,
+  Gift, LogOut, Menu, MailCheck, Megaphone, MousePointerClick, Settings2, ShoppingBag, Soup, Users, UtensilsCrossed, Video, ArrowUpRight,
   type LucideIcon,
 } from "lucide-react";
 import { BottomSheet, PageHead } from "@/components/admin/ui";
@@ -22,6 +22,7 @@ const TOP: Item[] = [
   { href: "/admin/sunday-buffet", label: "Sunday Buffet", icon: Soup },
   { href: "/admin/saturday-brunch", label: "Sunday Feast", icon: Drumstick },
   { href: "/admin/christmas-eve", label: "Christmas Eve", icon: Gift },
+  { href: "/admin/bulk-orders", label: "Christmas orders", icon: ShoppingBag },
   { href: "/admin/guests", label: "Guests", icon: Users },
   { href: "/admin/mailing", label: "Email Blast", icon: Megaphone },
   { href: "/admin/link-clicks", label: "Link Clicks", icon: MousePointerClick },

@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, StickyNote, Store, Users } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Gift, MapPin, Plus, ShoppingBag, StickyNote, Store, Users } from "lucide-react";
+import { NewTableBooking } from "./NewTableBooking";
 import { BottomSheet, Empty, OwnLayout, PageHead, Sheet, StatTile, Tag, btn, statusLabel, statusTone } from "@/components/admin/ui";
 
 const MONTH_NAMES = [
@@ -24,8 +26,22 @@ interface BookingEntry {
 interface DateEntry {
   date: string;
   count: number;
+  tableCount: number;
   totalCovers: number;
   bookings: BookingEntry[];
+  christmasEve: { id: string; guest: string; partySize: number; time: string; location: string; status: string }[];
+  christmasOrders: { id: string; code: string; guest: string; windowStart: string; windowEnd: string; packages: string; where: string; paymentStatus: string }[];
+}
+
+function clock(t: string) {
+  const [h, m] = t.split(":").map(Number);
+  const s = h >= 12 ? "pm" : "am";
+  return m ? `${h % 12 || 12}:${String(m).padStart(2, "0")}${s}` : `${h % 12 || 12}${s}`;
+}
+function windowText(a: string, b: string) {
+  const x = clock(a);
+  const y = clock(b);
+  return `${x.slice(-2) === y.slice(-2) ? x.slice(0, -2) : x} to ${y}`;
 }
 
 interface LocationItem {
@@ -45,6 +61,8 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true);
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [filterLoc, setFilterLoc] = useState("");
+  const [newMenu, setNewMenu] = useState(false);
+  const [newTable, setNewTable] = useState(false);
 
   // Fetch locations
   useEffect(() => {
@@ -126,10 +144,11 @@ export default function CalendarPage() {
               {selectedEntry ? (
                 <>
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <StatTile hot label="Bookings" value={selectedEntry.count} />
+                    <StatTile hot label="Bookings and orders" value={selectedEntry.count} />
                     <StatTile label="Covers" value={selectedEntry.totalCovers} />
                   </div>
                   <div className="mt-3 space-y-2 lg:max-h-[calc(100vh-330px)] lg:overflow-y-auto">
+                    {selectedEntry.bookings.length > 0 && <p className="px-1 pt-1 text-xs font-medium text-stone-500">Table bookings &middot; {selectedEntry.bookings.length}</p>}
                     {selectedEntry.bookings.map((b) => (
                       <div key={b.id} className="rounded-[18px] bg-sand-100 px-4 py-3">
                         <div className="flex items-center justify-between gap-2">
@@ -156,6 +175,40 @@ export default function CalendarPage() {
                         )}
                       </div>
                     ))}
+                    {selectedEntry.christmasEve.length > 0 && <p className="px-1 pt-2 text-xs font-medium text-stone-500">Christmas Eve Set Menu &middot; {selectedEntry.christmasEve.length}</p>}
+                    {selectedEntry.christmasEve.map((b) => (
+                      <Link key={b.id} href="/admin/christmas-eve" className="block rounded-[18px] bg-sand-100 px-4 py-3 hover:bg-sand-200">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[15px] text-stone-900">{b.guest}</span>
+                          <Gift className="h-4 w-4 text-stone-500" strokeWidth={1.5} />
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-600">
+                          <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-stone-500" strokeWidth={1.5} />{b.time}</span>
+                          <span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5 text-stone-500" strokeWidth={1.5} />{b.partySize} guests</span>
+                          <span>{b.location}</span>
+                        </div>
+                      </Link>
+                    ))}
+                    {selectedEntry.christmasOrders.length > 0 && (
+                      <div className="flex items-center px-1 pt-2">
+                        <p className="text-xs font-medium text-stone-500">Christmas bulk orders &middot; {selectedEntry.christmasOrders.length}</p>
+                        <Link href={`/admin/bulk-orders?date=${selectedDate}`} className="ml-auto text-xs text-stone-600 underline underline-offset-2">Kitchen list</Link>
+                      </div>
+                    )}
+                    {selectedEntry.christmasOrders.map((o) => (
+                      <Link key={o.id} href={`/admin/bulk-orders/${o.id}`} className="block rounded-[18px] bg-honey-100 px-4 py-3 hover:bg-honey-200">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[15px] text-stone-900">{o.guest}</span>
+                          <ShoppingBag className="h-4 w-4 text-stone-600" strokeWidth={1.5} />
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-700">
+                          <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" strokeWidth={1.5} />{windowText(o.windowStart, o.windowEnd)}</span>
+                          <span>{o.where}</span>
+                          <span className="ml-auto">{o.code}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-stone-700">{o.packages}{o.paymentStatus === "unpaid" ? " · not paid yet" : o.paymentStatus === "on_the_day" ? " · pay on the day" : ""}</p>
+                      </Link>
+                    ))}
                   </div>
                 </>
               ) : (
@@ -168,14 +221,25 @@ export default function CalendarPage() {
     <OwnLayout>
       <PageHead
         title="Booking calendar"
-        subtitle="Every booking, day by day"
+        subtitle="Table bookings, Christmas Eve tables and Christmas bulk orders, day by day"
         actions={
-          locations.length > 0 && (
             <>
-              <button onClick={() => setFilterLoc("")} aria-pressed={!filterLoc} className={!filterLoc ? btn.primary : btn.glass}>
+              <div className="relative">
+                <button onClick={() => setNewMenu((v) => !v)} aria-expanded={newMenu} aria-haspopup="menu" className={btn.primary}>
+                  <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                  New
+                </button>
+                {newMenu && (
+                  <div role="menu" className="absolute right-0 top-[52px] z-30 w-60 rounded-[18px] bg-sand-50 p-1.5 text-stone-900 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]">
+                    <button role="menuitem" onClick={() => { setNewMenu(false); setNewTable(true); }} className="block w-full rounded-[12px] px-3 py-2.5 text-left text-sm hover:bg-sand-200">Table booking</button>
+                    <Link role="menuitem" href="/admin/bulk-orders/new" className="block rounded-[12px] px-3 py-2.5 text-sm hover:bg-sand-200">Christmas bulk order</Link>
+                  </div>
+                )}
+              </div>
+              {locations.length > 0 && <button onClick={() => setFilterLoc("")} aria-pressed={!filterLoc} className={!filterLoc ? btn.primary : btn.glass}>
                 <MapPin className="h-[18px] w-[18px]" strokeWidth={1.5} />
                 All locations
-              </button>
+              </button>}
               {locations.map((l) => (
                 <button key={l.id} onClick={() => setFilterLoc(l.slug)} aria-pressed={filterLoc === l.slug} className={filterLoc === l.slug ? btn.primary : btn.glass}>
                   <Store className="h-[18px] w-[18px]" strokeWidth={1.5} />
@@ -183,7 +247,6 @@ export default function CalendarPage() {
                 </button>
               ))}
             </>
-          )
         }
       />
 
@@ -196,7 +259,7 @@ export default function CalendarPage() {
               {MONTH_NAMES[month]} {year}
             </h2>
             <span className="text-[13px] font-light text-stone-500">
-              {loading ? "Loading…" : `${monthCount} booking${monthCount !== 1 ? "s" : ""} this month`}
+              {loading ? "Loading…" : `${monthCount} on the calendar this month`}
             </span>
             <div className="ml-auto flex gap-1.5">
               <button onClick={prevMonth} aria-label="Previous month" className={navBtn}>
@@ -293,6 +356,8 @@ export default function CalendarPage() {
           )}
         </Sheet>
       </div>
+
+      <NewTableBooking open={newTable} onClose={() => setNewTable(false)} locations={locations} date={selectedDate || todayStr} onSaved={() => { setNewTable(false); fetchCalendar(); }} />
 
       <BottomSheet open={daySheet && !!selectedDate} onClose={() => setDaySheet(false)} title="Bookings">
         {dayDetails}

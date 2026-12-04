@@ -58,12 +58,14 @@ export async function GET(req: Request) {
     notes: string;
     type: string;
     sortKey: string;
+    href?: string; // where the row opens in admin, when it isn't a table booking
+    packages?: string; // Christmas orders: what was ordered
   };
 
   // Build the merged, sorted bookings (website + set-menu + buffet) for one date.
   // Buffet is wrapped defensively: if the table isn't migrated yet it must not break the dashboard.
   async function buildDayRows(date: string): Promise<TodayRow[]> {
-    const [websiteBookings, setMenu, buffet] = await Promise.all([
+    const [websiteBookings, setMenu, buffet, xmasEve, bulk] = await Promise.all([
       prisma.booking.findMany({
         where: { date, status: { in: ["confirmed", "modified", "pending_payment"] } },
         include: { location: true, guest: true, timeSlot: true },
@@ -75,6 +77,12 @@ export async function GET(req: Request) {
       }),
       prisma.buffetBooking
         .findMany({ where: { date, status: "confirmed" } })
+        .catch(() => []),
+      prisma.christmasEveBooking
+        .findMany({ where: { date, status: { not: "cancelled" } }, orderBy: { arrivalTime: "asc" } })
+        .catch(() => []),
+      prisma.bulkOrder
+        .findMany({ where: { date, status: { in: ["new", "cooking", "ready", "done"] } }, orderBy: { windowStart: "asc" } })
         .catch(() => []),
     ]);
 
@@ -126,7 +134,51 @@ export async function GET(req: Request) {
       sortKey: b.time || "99:99",
     }));
 
-    return [...websiteRows, ...setMenuRows, ...buffetRows].sort((a, b) =>
+    // The Christmas Eve Set Menu (its own booking table).
+    const xmasRows: TodayRow[] = xmasEve.map((x) => ({
+      id: x.id,
+      confirmationCode: x.id.slice(-6).toUpperCase(),
+      guest: x.name,
+      phone: x.phone || "",
+      email: x.email || "",
+      location: locName(x.branch),
+      time: x.arrivalTime,
+      slot: x.arrivalTime,
+      partySize: x.partySize,
+      status: x.status === "arrived" ? "arrived" : "confirmed",
+      notes: "",
+      type: "Christmas Eve",
+      sortKey: x.arrivalTime || "99:97",
+      href: "/admin/christmas-eve",
+    }));
+
+    // Christmas bulk orders: delivered or collected in a time window, no table.
+    const fmt = (t: string) => {
+      const [h, m] = t.split(":").map(Number);
+      return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h >= 12 ? "pm" : "am"}`;
+    };
+    const bulkRows: TodayRow[] = bulk.map((o) => {
+      const lines = o.items as { name: string; qty: number }[];
+      return {
+        id: o.id,
+        confirmationCode: o.code,
+        guest: o.name,
+        phone: o.phone || "",
+        email: o.email || "",
+        location: o.fulfilment === "delivery" ? `Delivery ${o.postcode.split(" ")[0]}` : `Pick up, ${locName(o.branch)}`,
+        time: o.windowStart,
+        slot: `${fmt(o.windowStart)} to ${fmt(o.windowEnd)}`,
+        partySize: 0,
+        status: o.paymentStatus === "paid" ? "confirmed" : o.paymentStatus === "on_the_day" ? "pay on the day" : "not paid yet",
+        notes: o.notes || "",
+        type: "Christmas order",
+        sortKey: o.windowStart,
+        href: `/admin/bulk-orders/${o.id}`,
+        packages: lines.map((l) => `${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`).join(", "),
+      };
+    });
+
+    return [...websiteRows, ...setMenuRows, ...buffetRows, ...xmasRows, ...bulkRows].sort((a, b) =>
       a.sortKey.localeCompare(b.sortKey)
     );
   }
@@ -222,6 +274,8 @@ export async function GET(req: Request) {
         status: r.status,
         notes: r.notes,
         type: r.type,
+        ...(r.href ? { href: r.href } : {}),
+        ...(r.packages ? { packages: r.packages } : {}),
       })),
       totalCovers: targetCovers,
       totalBookings: targetRows.length,

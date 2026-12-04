@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import Stripe from "stripe";
 import { sendBookingConfirmation, sendAdminNewBooking } from "@/lib/email";
+import { markOrderPaid } from "@/lib/bulk-orders-server";
+import { sendPaidEmails } from "@/lib/bulk-orders-email";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,36 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[Stripe Webhook] Signature verification failed:", err);
     return NextResponse.json({ error: "Webhook signature verification failed" }, { status: 400 });
+  }
+
+  // ─── Christmas bulk orders (their own metadata type; never touch table bookings) ───
+  if (
+    (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded" || event.type === "checkout.session.expired") &&
+    (event.data.object as Stripe.Checkout.Session).metadata?.type === "bulk_order"
+  ) {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const orderId = session.metadata?.orderId || "";
+    try {
+      if (event.type === "checkout.session.expired") {
+        await prisma.bulkOrder.updateMany({
+          where: { id: orderId, status: "pending_payment", stripeSessionId: session.id },
+          data: { status: "expired" },
+        });
+      } else if (session.payment_status === "paid") {
+        const order = await prisma.bulkOrder.findUnique({ where: { id: orderId }, select: { source: true } });
+        const changed = await markOrderPaid(orderId, {
+          sessionId: session.id,
+          paymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || "",
+          amountPence: session.amount_total ?? 0,
+          method: order?.source === "phone" ? "card_link" : "card_online",
+        });
+        if (changed) await sendPaidEmails(orderId);
+      }
+    } catch (error) {
+      console.error("[Stripe Webhook] Bulk order update failed:", orderId, error);
+      return NextResponse.json({ error: "Bulk order update failed" }, { status: 500 }); // Stripe retries
+    }
+    return NextResponse.json({ received: true });
   }
 
   // ─── Handle checkout.session.completed ───

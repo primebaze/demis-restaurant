@@ -52,18 +52,48 @@ export async function GET(req: Request) {
     orderBy: [{ date: "asc" }, { time: "asc" }],
   });
 
+  // Christmas Eve Set Menu tables and Christmas bulk orders sit on the same calendar.
+  // Wrapped so a table that isn't in the database yet can't break the calendar.
+  const branchWhere = locationSlug ? { branch: locationSlug } : {};
+  const [xmas, bulk] = await Promise.all([
+    prisma.christmasEveBooking
+      .findMany({ where: { date: { gte: startDate, lte: endDate }, status: { not: "cancelled" }, ...branchWhere }, orderBy: [{ date: "asc" }, { arrivalTime: "asc" }] })
+      .catch(() => []),
+    prisma.bulkOrder
+      .findMany({ where: { date: { gte: startDate, lte: endDate }, status: { in: ["new", "cooking", "ready", "done"] }, ...branchWhere }, orderBy: [{ date: "asc" }, { windowStart: "asc" }] })
+      .catch(() => []),
+  ]);
+  const BRANCH: Record<string, string> = { cricklewood: "Cricklewood", streatham: "Streatham Hill" };
+
   // Group by date
   const byDate: Record<string, typeof bookings> = {};
   for (const b of bookings) {
     if (!byDate[b.date]) byDate[b.date] = [];
     byDate[b.date].push(b);
   }
+  const allDates = Array.from(new Set([...Object.keys(byDate), ...xmas.map((x) => x.date), ...bulk.map((o) => o.date)])).sort();
 
   // Summary per date
-  const dates = Object.entries(byDate).map(([date, items]) => ({
+  const dates = allDates.map((date) => {
+    const items = byDate[date] || [];
+    const eve = xmas.filter((x) => x.date === date);
+    const orders = bulk.filter((o) => o.date === date);
+    return {
     date,
-    count: items.length,
-    totalCovers: items.reduce((sum, b) => sum + b.partySize, 0),
+    count: items.length + eve.length + orders.length,
+    tableCount: items.length,
+    totalCovers: items.reduce((sum, b) => sum + b.partySize, 0) + eve.reduce((sum, b) => sum + b.partySize, 0),
+    christmasEve: eve.map((x) => ({ id: x.id, guest: x.name, partySize: x.partySize, time: x.arrivalTime, location: BRANCH[x.branch] || x.branch, status: x.status })),
+    christmasOrders: orders.map((o) => ({
+      id: o.id,
+      code: o.code,
+      guest: o.name,
+      windowStart: o.windowStart,
+      windowEnd: o.windowEnd,
+      packages: (o.items as { name: string; qty: number }[]).map((l) => `${l.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`).join(", "),
+      where: o.fulfilment === "delivery" ? `delivery ${o.postcode.split(" ")[0]}` : `pick up, ${BRANCH[o.branch] || o.branch}`,
+      paymentStatus: o.paymentStatus,
+    })),
     bookings: items.map((b) => ({
       id: b.id,
       code: b.confirmationCode,
@@ -74,7 +104,8 @@ export async function GET(req: Request) {
       status: b.status,
       notes: b.notes,
     })),
-  }));
+  };
+  });
 
   return NextResponse.json({ month, dates });
 }

@@ -27,7 +27,7 @@ const MOBILE_LINKS: NavLink[] = [
   { label: "Set Menu", href: "/set-menu" },
   { label: "Buffet", href: "/buffet" },
   { label: "Blog", href: "/blog" },
-  { label: "Bulk Order", href: "/bulk-orders", comingSoon: true },
+  { label: "Christmas Bulk Orders", href: "/bulk-orders" },
   { label: "Cricklewood", href: "/locations/cricklewood" },
   { label: "Streatham Hill", href: "/locations/streatham" },
   { label: "Events", href: "/events" },

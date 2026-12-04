@@ -11,7 +11,8 @@
     "recompress:blog-images": "npx tsx prisma/recompress-blog-images.ts",
     "postinstall": "prisma generate",
     "test:experiences": "npx tsx --test tests/experiences.test.ts",
-    "test:colours": "npx tsx --test tests/colours.test.ts"
+    "test:colours": "npx tsx --test tests/colours.test.ts",
+    "test:bulk": "npx tsx --test tests/bulk-orders.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

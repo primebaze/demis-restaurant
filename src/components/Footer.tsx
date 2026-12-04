@@ -10,7 +10,7 @@ export function Footer() {
           <Link href="/set-menu" className="hover:text-white transition-colors">Set Menu</Link>
           <Link href="/buffet" className="hover:text-white transition-colors">Buffet</Link>
           <Link href="/sunday-buffet" className="hover:text-white transition-colors">Sunday Buffet</Link>
-          <span className="text-stone-600 cursor-not-allowed">Bulk Order <span className="text-[10px]">(Coming Soon)</span></span>
+          <Link href="/bulk-orders" className="hover:text-white transition-colors">Christmas Bulk Orders</Link>
           <Link href="/locations/cricklewood" className="hover:text-white transition-colors">Cricklewood</Link>
           <Link href="/locations/streatham" className="hover:text-white transition-colors">Streatham Hill</Link>
           <Link href="/events" className="hover:text-white transition-colors">Events</Link>

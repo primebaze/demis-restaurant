@@ -510,6 +510,76 @@ model ChristmasEveBooking {
 }
 
 /**
+ * Christmas bulk order packages (e.g. "Family Feast, serves 4, £200"). Edited in admin
+ * (Christmas orders > Packages and settings). The five launch packages are added the first
+ * time the table is read empty. Orders copy what they bought, so editing a package never
+ * changes an order already taken.
+ */
+model BulkPackage {
+  id         String   @id @default(cuid())
+  name       String
+  serves     String // shown as "Serves 4", "Serves 10 to 12"
+  pricePence Int
+  items      String   @default("") // one item per line, e.g. "2L jollof rice", "2 × 4L jollof rice"; the kitchen list adds these up
+  photo      String   @default("") // image path or URL
+  active     Boolean  @default(true) // false = hidden from the website (kept for old orders)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+/**
+ * A Christmas bulk order: paid online through Stripe Checkout (source "web"), or taken by
+ * phone in admin (source "phone"), paid by a card link, already paid, or paid on the day.
+ * Settings (days, time windows, notice, delivery fee and area, collection branches) are
+ * AppSetting "bulk_settings"; see src/lib/bulk-orders.ts.
+ */
+model BulkOrder {
+  id                    String    @id @default(cuid())
+  code                  String    @unique // shown to guests and staff, e.g. "XM-4821"
+  viewToken             String // secret in the confirmation and payment links
+  source                String    @default("web") // web | phone
+  // pending_payment (web, waiting for Stripe), new, cooking, ready (out for delivery / ready to collect),
+  // done (delivered / collected), cancelled, expired (web checkout never paid)
+  status                String    @default("pending_payment")
+  paymentStatus         String    @default("unpaid") // unpaid, paid, on_the_day, refunded
+  paymentMethod         String    @default("") // card_online, card_link, card_machine, cash, bank_transfer
+  fulfilment            String // delivery | collection
+  branch                String // cricklewood | streatham: where it's cooked from or collected
+  date                  String // "2026-12-19" (London)
+  windowStart           String // "14:00"
+  windowEnd             String // "16:00"
+  name                  String
+  email                 String    @default("")
+  phone                 String    @default("")
+  postcode              String    @default("")
+  address               String    @default("")
+  deliveryNotes         String    @default("")
+  notes                 String    @default("") // allergies or requests for the kitchen
+  distanceMiles         Float? // estimated driving distance from the branch
+  items                 Json // what was bought: [{ packageId, name, serves, pricePence, qty, items }]
+  subtotalPence         Int
+  deliveryPence         Int       @default(0)
+  totalPence            Int
+  stripeSessionId       String    @default("")
+  stripePaymentIntentId String    @default("")
+  paidAt                DateTime?
+  noticeOverride        Boolean   @default(false) // staff took it with less notice than the setting
+  createdBy             String    @default("") // admin who took a phone order
+  history               Json      @default("[]") // [{ at, by, text }]
+  confirmationSentAt    DateTime?
+  ip                    String    @default("")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([date, status])
+  @@index([status, createdAt])
+  @@index([stripeSessionId])
+}
+
+/**
  * Per-Saturday availability settings. A row only exists once a date is configured.
  */
 model BrunchDate {
