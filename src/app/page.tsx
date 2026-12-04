@@ -250,9 +250,9 @@ export default function HomePage() {
           </div>
 
           {/* Event cards — large, vibrant, with colour pops */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {/* Afrobeats Night — hero card spanning full width on small */}
-            <div className="sm:col-span-2 lg:col-span-1 group relative rounded-3xl overflow-hidden bg-gradient-to-br from-gold-300/20 via-gold-900/30 to-ink-900 border border-gold-300/20 p-7 sm:p-9 transition-all duration-500 hover:border-gold-300/40 hover:shadow-[0_0_40px_rgba(232,204,156,0.12)]">
+          <div className="grid gap-5">
+            {/* Afrobeats Night */}
+            <div className="group relative rounded-3xl overflow-hidden bg-gradient-to-br from-gold-300/20 via-gold-900/30 to-ink-900 border border-gold-300/20 p-7 sm:p-9 transition-all duration-500 hover:border-gold-300/40 hover:shadow-[0_0_40px_rgba(232,204,156,0.12)]">
               <p className="text-[10px] font-bold tracking-[0.25em] uppercase text-gold-300">Every Friday</p>
               <h3 className="mt-2 text-2xl sm:text-3xl font-extrabold text-white leading-tight">
                 Live Afrobeats&nbsp;Night
@@ -269,34 +269,6 @@ export default function HomePage() {
               >
                 Book a Table &rarr;
               </Link>
-            </div>
-
-            {/* Weekend Brunch */}
-            <div className="group relative rounded-3xl overflow-hidden bg-gradient-to-br from-amber-600/10 via-ink-700/80 to-ink-900 border border-white/[0.08] p-7 sm:p-9 transition-all duration-500 hover:border-gold-300/30 hover:shadow-[0_0_30px_rgba(232,204,156,0.08)]">
-              <p className="text-[10px] font-bold tracking-[0.25em] uppercase text-gold-300">Saturdays</p>
-              <h3 className="mt-2 text-xl sm:text-2xl font-extrabold text-white leading-tight">
-                Lunch Menu
-              </h3>
-              <p className="mt-3 text-sm text-white/60 leading-relaxed">
-                Extensive lunch menu.
-              </p>
-              <p className="mt-5 text-xs font-semibold text-gold-300">
-                Coming Soon
-              </p>
-            </div>
-
-            {/* Suya Sundays */}
-            <div className="group relative rounded-3xl overflow-hidden bg-gradient-to-br from-red-900/10 via-ink-700/80 to-ink-900 border border-white/[0.08] p-7 sm:p-9 transition-all duration-500 hover:border-gold-300/30 hover:shadow-[0_0_30px_rgba(232,204,156,0.08)]">
-              <p className="text-[10px] font-bold tracking-[0.25em] uppercase text-gold-300">Every Sunday</p>
-              <h3 className="mt-2 text-xl sm:text-2xl font-extrabold text-white leading-tight">
-                Buffet Sundays
-              </h3>
-              <p className="mt-3 text-sm text-white/60 leading-relaxed">
-                All-you-can-eat extensive buffet menu. Start the week with a feast!
-              </p>
-              <p className="mt-5 text-xs font-semibold text-gold-300">
-                Streatham Hill &middot; 12 PM &ndash; 6 PM
-              </p>
             </div>
           </div>
 
