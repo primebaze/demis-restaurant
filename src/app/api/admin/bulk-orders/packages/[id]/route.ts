@@ -5,7 +5,8 @@ import { readPackage } from "../shared";
 export const dynamic = "force-dynamic";
 
 /** PATCH: edit a package. Orders already taken keep the details they were sold with. */
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const r = readPackage(await req.json().catch(() => ({})), false);
@@ -16,7 +17,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 }
 
 /** DELETE: only for packages never ordered; ordered ones can be hidden instead. */
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const orders = await prisma.bulkOrder.findMany({ select: { items: true } });

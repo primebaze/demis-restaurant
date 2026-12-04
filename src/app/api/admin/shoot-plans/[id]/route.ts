@@ -4,10 +4,11 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { updateShootPlan, shootConflict } from "@/lib/shoot-plan-write";
 import { readShootBody, shootApiError } from "@/lib/shoot-plan-api";
 export const dynamic = "force-dynamic";
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 const include = { shots: { orderBy: { sortOrder: "asc" as const } } };
 
-export async function GET(_req: Request, { params }: Context) {
+export async function GET(_req: Request, props: Context) {
+  const params = await props.params;
   if ((await requireAdmin()).unauthorized)
     return NextResponse.json(
       { error: "Please sign in to view this shoot plan." },
@@ -28,7 +29,8 @@ export async function GET(_req: Request, { params }: Context) {
     return shootApiError(error);
   }
 }
-export async function PATCH(req: Request, { params }: Context) {
+export async function PATCH(req: Request, props: Context) {
+  const params = await props.params;
   if ((await requireAdmin()).unauthorized)
     return NextResponse.json(
       { error: "Your session has expired. Sign in again, then retry saving." },
@@ -52,7 +54,8 @@ export async function PATCH(req: Request, { params }: Context) {
   }
 }
 
-export async function DELETE(req: Request, { params }: Context) {
+export async function DELETE(req: Request, props: Context) {
+  const params = await props.params;
   if ((await requireAdmin()).unauthorized)
     return NextResponse.json(
       { error: "Please sign in to delete this shoot plan." },

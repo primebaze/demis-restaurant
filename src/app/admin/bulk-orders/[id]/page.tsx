@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, use } from "react";
 import Link from "next/link";
 import { ArrowLeft, Copy, Loader2, Mail, Pencil, Printer } from "lucide-react";
 import { OwnLayout, PageHead, Sheet, SheetTitle, BottomSheet, Empty, btn, field, fieldArea, useTypedConfirm, DateField } from "@/components/admin/ui";
@@ -17,7 +17,8 @@ type Order = {
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", ", ");
 const methodText: Record<string, string> = { card_online: "card online (Stripe)", card_link: "card link (Stripe)", card_machine: "card machine", cash: "cash", bank_transfer: "bank transfer" };
 
-export default function OrderPage({ params }: { params: { id: string } }) {
+export default function OrderPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const [o, setO] = useState<Order | null>(null);
   const [windows, setWindows] = useState<{ start: string; end: string }[]>([]);
   const [error, setError] = useState("");

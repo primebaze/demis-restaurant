@@ -21,7 +21,7 @@ const RESUME_AFTER_TOUCH_MS = 4000;
 export function FeastSlider({ photos }: { photos: Photo[] }) {
   const track = useRef<HTMLDivElement>(null);
   const paused = useRef(false);
-  const resumeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(0);
 
   /** Distance between two slides, gap included. */

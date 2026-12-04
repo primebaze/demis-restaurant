@@ -17,7 +17,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function BulkOrdersPage({ searchParams }: { searchParams: { link?: string } }) {
+export default async function BulkOrdersPage(props: { searchParams: Promise<{ link?: string }> }) {
+  const searchParams = await props.searchParams;
   const data = await shopData();
   return <BulkShop data={data} badLink={searchParams.link === "invalid"} />;
 }

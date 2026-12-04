@@ -17,7 +17,8 @@ function sameToken(a: string, b: string): boolean {
  * previous page is closed first, so two open tabs can't both take a payment.
  * Only phone orders have a pay link; website orders are paid in their own checkout.
  */
-export async function GET(req: Request, { params }: { params: { code: string } }) {
+export async function GET(req: Request, props: { params: Promise<{ code: string }> }) {
+  const params = await props.params;
   const token = new URL(req.url).searchParams.get("t") || "";
   const order = await prisma.bulkOrder.findUnique({ where: { code: decodeURIComponent(params.code) } });
   if (!order || !token || !sameToken(token, order.viewToken) || order.source !== "phone") {

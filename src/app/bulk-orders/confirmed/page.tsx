@@ -19,7 +19,10 @@ function sameToken(a: string, b: string) {
 
 const btn = "inline-flex h-[52px] flex-1 items-center justify-center rounded-full text-base font-semibold transition";
 
-export default async function ConfirmedPage({ searchParams }: { searchParams: { code?: string; t?: string; payerror?: string } }) {
+export default async function ConfirmedPage(
+  props: { searchParams: Promise<{ code?: string; t?: string; payerror?: string }> }
+) {
+  const searchParams = await props.searchParams;
   const code = String(searchParams.code || "");
   const token = String(searchParams.t || "");
   let order = code ? await prisma.bulkOrder.findUnique({ where: { code } }) : null;

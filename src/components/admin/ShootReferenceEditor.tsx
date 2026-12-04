@@ -23,7 +23,7 @@ export default function ShootReferenceEditor({
   onBusy: (busy: boolean) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
-  const controller = useRef<AbortController>();
+  const controller = useRef<AbortController | undefined>(undefined);
   const [pending, setPending] = useState<{ file: File; id: string } | null>(
     null,
   );

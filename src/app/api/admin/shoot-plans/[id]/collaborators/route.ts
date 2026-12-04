@@ -4,9 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { shareJson } from "@/lib/shoot-share-auth";
 export const dynamic = "force-dynamic";
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 const select = { token: true, enabled: true, version: true };
-export async function GET(_req: Request, { params }: Context) {
+export async function GET(_req: Request, props: Context) {
+  const params = await props.params;
   if ((await requireAdmin()).unauthorized)
     return shareJson({ error: "Sign in to manage sharing." }, 401);
   try {
@@ -24,7 +25,8 @@ export async function GET(_req: Request, { params }: Context) {
     );
   }
 }
-export async function PUT(req: Request, { params }: Context) {
+export async function PUT(req: Request, props: Context) {
+  const params = await props.params;
   if ((await requireAdmin()).unauthorized)
     return shareJson({ error: "Sign in again to manage sharing." }, 401);
   if (!process.env.ADMIN_JWT_SECRET)

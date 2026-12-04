@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback , useRef} from "react";
+import { useEffect, useState, useCallback, useRef, use } from "react";
 import { lineName, type OrderLine } from "@/lib/door-menu";
 import { OwnLayout, PageHead, GlassStats, Sheet, SheetTitle, SheetFooter, Tag, PillSwitch, Empty, btn, table, tableWrap, DateField } from "@/components/admin/ui";
 
@@ -40,7 +40,8 @@ const LOCATIONS = [
   { href: "/admin/door/streatham", label: "Streatham Hill" },
 ];
 
-export default function DoorSummaryPage({ params }: { params: { location: string } }) {
+export default function DoorSummaryPage(props: { params: Promise<{ location: string }> }) {
+  const params = use(props.params);
   const { location } = params;
 
   const [date, setDate] = useState(() => ukToday());

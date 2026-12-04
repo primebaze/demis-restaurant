@@ -222,7 +222,7 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
 }
 
 /** The › next to a heading: moves its row along by most of a screen (only where the row scrolls). */
-function NextButton({ row, label }: { row: RefObject<HTMLDivElement>; label: string }) {
+function NextButton({ row, label }: { row: RefObject<HTMLDivElement | null>; label: string }) {
   return (
     <button
       type="button"
@@ -244,7 +244,7 @@ function NextButton({ row, label }: { row: RefObject<HTMLDivElement>; label: str
  * Lets a mouse drag a sideways row, the way a finger swipes it on a phone. Touch is left to
  * the browser. A drag doesn't count as a click on the card underneath it.
  */
-function useDragScroll(ref: RefObject<HTMLDivElement>) {
+function useDragScroll(ref: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

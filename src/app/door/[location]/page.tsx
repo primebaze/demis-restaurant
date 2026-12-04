@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, use } from "react";
 import { DoorOrderPanel } from "@/components/DoorOrderPanel";
 import { lineName, type OrderLine } from "@/lib/door-menu";
 
@@ -23,7 +23,8 @@ function elapsed(from: string, to: string | null, now: number): string {
   return h > 0 ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
 }
 
-export default function DoorKioskPage({ params }: { params: { location: string } }) {
+export default function DoorKioskPage(props: { params: Promise<{ location: string }> }) {
+  const params = use(props.params);
   const { location } = params;
 
   const [unlocked, setUnlocked] = useState<boolean | null>(null);

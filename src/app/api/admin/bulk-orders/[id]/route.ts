@@ -20,7 +20,8 @@ async function load(id: string) {
   };
 }
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const o = await load(params.id);
@@ -30,7 +31,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
 }
 
 /** PATCH { action }: status, markPaid, resendLink, resendConfirmation, cancel, edit. */
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const { admin, unauthorized } = await requireAdmin();
   if (unauthorized || !admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const by = admin.name || admin.email;

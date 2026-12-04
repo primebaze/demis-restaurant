@@ -37,7 +37,7 @@ export async function isShareUnlocked(
   access: Access = "viewer",
 ) {
   if (!process.env.ADMIN_JWT_SECRET) return false;
-  const value = cookies().get(shareCookieName(token, access))?.value || "";
+  const value = (await cookies()).get(shareCookieName(token, access))?.value || "";
   const [exp, revision, sig, extra] = value.split(".");
   if (
     extra ||

@@ -13,7 +13,7 @@ import {
   validShareToken,
 } from "@/lib/shoot-collaboration-auth";
 export const dynamic = "force-dynamic";
-type Context = { params: { token: string } };
+type Context = { params: Promise<{ token: string }> };
 const unavailable = () =>
   shareJson(
     {
@@ -28,7 +28,13 @@ async function findShare(token: string) {
     select: { planId: true, pinHash: true, version: true, enabled: true },
   });
 }
-export async function GET(_req: Request, { params: { token } }: Context) {
+export async function GET(_req: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    token
+  } = params;
+
   try {
     const share = await findShare(token);
     if (!share?.enabled) return unavailable();
@@ -81,7 +87,13 @@ export async function GET(_req: Request, { params: { token } }: Context) {
     );
   }
 }
-export async function POST(req: Request, { params: { token } }: Context) {
+export async function POST(req: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    token
+  } = params;
+
   try {
     if (!process.env.ADMIN_JWT_SECRET)
       return shareJson(
@@ -153,7 +165,13 @@ export async function POST(req: Request, { params: { token } }: Context) {
     );
   }
 }
-export async function DELETE(_req: Request, { params: { token } }: Context) {
+export async function DELETE(_req: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    token
+  } = params;
+
   if (!validShareToken(token)) return unavailable();
   const response = shareJson({ ok: true });
   response.cookies.set(shareCookieName(token), "", {
@@ -166,7 +184,13 @@ export async function DELETE(_req: Request, { params: { token } }: Context) {
   return response;
 }
 
-export async function PATCH(req: Request, { params: { token } }: Context) {
+export async function PATCH(req: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    token
+  } = params;
+
   if (!validShareToken(token)) return unavailable();
   const origin = req.headers.get("origin");
   // Next may reconstruct req.url with an internal hostname. The browser's

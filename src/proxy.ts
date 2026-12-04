@@ -33,13 +33,16 @@ function meetingHost(req: NextRequest) {
 
 /** The live site never serves the meetings app; only its own address does (local dev allowed). */
 function meetOnMainSite(req: NextRequest) {
-  const host = req.nextUrl.hostname;
   const { pathname } = req.nextUrl;
   const isMeet = pathname === "/meet" || pathname.startsWith("/meet/") || pathname.startsWith("/api/meet/");
-  return isMeet && host.endsWith("demisrestaurant.co.uk");
+  if (!isMeet) return false;
+  // Checks both the parsed URL and the Host header, so the rule doesn't depend on how a
+  // Next.js version fills in nextUrl.
+  const hosts = [req.nextUrl.hostname, req.headers.get("host")?.split(":")[0] || ""];
+  return hosts.some((h) => h.endsWith("demisrestaurant.co.uk") && h !== MEETING_HOST);
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (req.nextUrl.hostname === MEETING_HOST || req.headers.get("host")?.split(":")[0] === MEETING_HOST) {

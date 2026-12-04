@@ -24,10 +24,11 @@ export const metadata: Metadata = {
     images: [],
   },
 };
-export default function PublicShootPage({
-  params,
-}: {
-  params: { token: string };
-}) {
+export default async function PublicShootPage(
+  props: {
+    params: Promise<{ token: string }>;
+  }
+) {
+  const params = await props.params;
   return <PublicShootPlan token={params.token} editable />;
 }

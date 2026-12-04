@@ -3,10 +3,12 @@ import {
   uploadShootReference,
 } from "@/lib/shoot-reference-api";
 export const dynamic = "force-dynamic";
-type Context = { params: { id: string } };
-export function GET(req: Request, { params }: Context) {
+type Context = { params: Promise<{ id: string }> };
+export async function GET(req: Request, props: Context) {
+  const params = await props.params;
   return getShootReference(req, { kind: "admin", id: params.id });
 }
-export function POST(req: Request, { params }: Context) {
+export async function POST(req: Request, props: Context) {
+  const params = await props.params;
   return uploadShootReference(req, { kind: "admin", id: params.id });
 }
