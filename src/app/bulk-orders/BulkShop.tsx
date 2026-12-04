@@ -37,8 +37,10 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
   const jump = (id: string) => document.getElementById(`pkg-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
 
   return (
-    <div className="pb-48">
-      <header className="mx-auto flex max-w-[1200px] items-center px-4 pt-4 md:px-8 md:pt-6 lg:pt-28">
+    <div className="pb-48 lg:pt-20">
+      {/* Stays at the top while scrolling. On large screens it sits under the site's own top bar, showing just the basket. */}
+      <div className={`sticky top-0 z-40 bg-ink-900 transition-[top] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${menuUp ? "lg:top-20" : "lg:top-0"}`}>
+      <header className="mx-auto flex max-w-[1200px] items-center px-4 py-3 md:px-8 md:py-4 lg:pt-6">
         <Link href="/" aria-label="Demi's home" className="flex-1 lg:invisible">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="Demi's Nigerian Restaurant" className="h-6 w-auto md:h-7" />
@@ -55,6 +57,7 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
           )}
         </button>
       </header>
+      </div>
 
       <main className="mx-auto max-w-[1200px] px-4 md:px-8">
         {badLink && (
@@ -64,7 +67,7 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
         )}
 
         {/* Banner */}
-        <section aria-labelledby="hero-h" className="mt-4 overflow-hidden rounded-[20px] bg-ink-800 md:mt-5 md:flex md:h-[280px] lg:mt-3">
+        <section aria-labelledby="hero-h" className="mt-1 overflow-hidden rounded-[20px] bg-ink-800 md:mt-1 md:flex md:h-[280px]">
           {banner && (
             <div className="relative h-[104px] md:order-2 md:h-full md:w-[440px] md:shrink-0">
               <Image src={banner} alt="Christmas party trays: jollof rice, chicken, pepper soup, plantain and fried rice" fill priority sizes="(min-width: 768px) 440px, 100vw" className="object-contain px-4 pt-3 md:px-0 md:py-5 md:pr-7" />

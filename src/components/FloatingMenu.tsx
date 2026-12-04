@@ -18,6 +18,7 @@ const DESKTOP_LINKS: NavLink[] = [
 
 const MOBILE_LINKS: NavLink[] = [
   { label: "Home", href: "/" },
+  { label: "Christmas Bulk Orders", href: "/bulk-orders" },
   { label: "Book a Table", href: "/booking" },
   { label: "Sunday Buffet", href: "/sunday-buffet" },
   { label: "Sunday Feast", href: "/sunday-feast" },
@@ -27,7 +28,6 @@ const MOBILE_LINKS: NavLink[] = [
   { label: "Set Menu", href: "/set-menu" },
   { label: "Buffet", href: "/buffet" },
   { label: "Blog", href: "/blog" },
-  { label: "Christmas Bulk Orders", href: "/bulk-orders" },
   { label: "Cricklewood", href: "/locations/cricklewood" },
   { label: "Streatham Hill", href: "/locations/streatham" },
   { label: "Events", href: "/events" },

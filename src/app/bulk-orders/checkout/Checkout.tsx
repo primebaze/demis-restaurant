@@ -49,6 +49,7 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
   const [payError, setPayError] = useState("");
   const [draft, setDraft] = useState<Form>(EMPTY); // what's being typed in an open panel
   const [token, setToken] = useState("");
+  const [checkFailed, setCheckFailed] = useState(false);
   const widgetRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string>("");
 
@@ -114,7 +115,13 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
     const w = window as unknown as { turnstile?: TurnstileApi };
     const render = () => {
       if (!widgetRef.current || !w.turnstile || widgetId.current) return;
-      widgetId.current = w.turnstile.render(widgetRef.current, { sitekey: TURNSTILE_SITE_KEY, theme: "dark", callback: (t: string) => setToken(t), "expired-callback": () => setToken("") });
+      widgetId.current = w.turnstile.render(widgetRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme: "dark",
+        callback: (t: string) => { setToken(t); setCheckFailed(false); },
+        "expired-callback": () => setToken(""),
+        "error-callback": () => { setToken(""); setCheckFailed(true); },
+      });
     };
     if (w.turnstile) return render();
     let s = document.getElementById("cf-turnstile-script") as HTMLScriptElement | null;
@@ -166,7 +173,7 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
       open("details");
       return setPanelError("Add your name, phone and email so we can reach you.");
     }
-    if (TURNSTILE_SITE_KEY && !token) return setPayError("Please complete the verification above the Pay button.");
+    if (TURNSTILE_SITE_KEY && !token) return setPayError(checkFailed ? "The security check didn’t go through. Tap Try again above, or call us on 020 3904 6977." : "Please tick the security check above the Pay button.");
     setPaying(true);
     try {
       const res = await fetch("/api/bulk-orders/checkout", {
@@ -295,6 +302,15 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
           <aside aria-label="Your order" className="rounded-[20px] bg-ink-800 p-4 md:sticky md:top-6 md:p-6">
             {summary}
             {TURNSTILE_SITE_KEY && <div ref={widgetRef} className="mt-4 flex justify-center" />}
+            {TURNSTILE_SITE_KEY && checkFailed && (
+              <p role="alert" className="mt-2 text-center text-sm text-stone-400">
+                The security check didn&rsquo;t go through.{" "}
+                <button type="button" className="font-semibold text-gold-300 underline underline-offset-2" onClick={() => { setCheckFailed(false); (window as unknown as { turnstile?: TurnstileApi }).turnstile?.reset(widgetId.current || undefined); }}>
+                  Try again
+                </button>
+                , or call us on 020 3904 6977.
+              </p>
+            )}
             <input id="bulk-website" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
             {payError && <p role="alert" className="mt-4 text-sm text-red-300">{payError}</p>}
             <div className="mt-5 hidden md:block">{payButton}</div>
