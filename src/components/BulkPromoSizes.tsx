@@ -2,7 +2,7 @@ import { listPackages } from "@/lib/bulk-orders-server";
 
 /**
  * Home page: three Christmas bulk order packages (smallest, a middle one, largest), read from
- * the packages in admin so names stay in step. Shows nothing if the packages can't be read.
+ * the packages in admin, as "For 2", "For 6", "For 20+". Shows nothing if the packages can't be read.
  */
 /** "20 to 25" → "20+", "4" → "4". */
 function short(serves: string): string {
@@ -24,7 +24,6 @@ export async function BulkPromoSizes() {
       {pick.map((p, i) => (
         <div key={p.id}>
           <p className={`text-[clamp(1.25rem,2.5vw,3rem)] font-bold ${i === 1 ? "text-gold-600" : "text-stone-900"}`}>For {short(p.serves)}</p>
-          <p className="mt-1 text-xs text-stone-500">{p.name}</p>
         </div>
       ))}
     </div>
