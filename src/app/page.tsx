@@ -1,12 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CallButton } from "@/components/CallButton";
-import { BulkPromoSizes } from "@/components/BulkPromoSizes";
 
 // SERVER COMPONENT — fully rendered HTML for maximum SEO
-
-// The Christmas bulk order packages shown here come from admin; refresh every 10 minutes.
-export const revalidate = 600;
 
 export default function HomePage() {
   return (
@@ -208,13 +204,7 @@ export default function HomePage() {
       <section className="py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="card-light">
-            <div className="grid md:grid-cols-2 gap-8 items-center">
-              {/* Left — three of the packages (from admin) */}
-              <div>
-                <BulkPromoSizes />
-              </div>
-
-              {/* Right — text */}
+            <div>
               <div>
                 <h2 className="text-3xl font-bold text-stone-900 sm:text-4xl leading-[1.15] tracking-tight">
                   Christmas<br />bulk order.
