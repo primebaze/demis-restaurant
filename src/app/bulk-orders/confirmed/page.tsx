@@ -131,7 +131,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="pb-16">
       <header className="px-6 pt-6 text-center">
-        <Link href="/" className="font-[family-name:var(--font-display)] text-[26px] font-semibold tracking-[0.08em]">DEMI&rsquo;S</Link>
+        <Link href="/" aria-label="Demi's home" className="inline-block">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Demi's Nigerian Restaurant" className="mx-auto h-7 w-auto" />
+        </Link>
       </header>
       <main className="mx-auto max-w-[560px] px-6 pt-10">{children}</main>
     </div>

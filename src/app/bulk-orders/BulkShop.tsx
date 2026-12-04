@@ -34,8 +34,9 @@ export function BulkShop({ data, badLink }: { data: ShopData; badLink?: boolean 
   return (
     <div className="pb-48">
       <header className="mx-auto flex max-w-[1200px] items-center px-4 pt-4 md:px-8 md:pt-6 lg:pt-28">
-        <Link href="/" className="flex-1 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-[0.08em] text-white md:text-[28px] lg:invisible">
-          DEMI&rsquo;S
+        <Link href="/" aria-label="Demi's home" className="flex-1 lg:invisible">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Demi's Nigerian Restaurant" className="h-6 w-auto md:h-7" />
         </Link>
         <button
           type="button"

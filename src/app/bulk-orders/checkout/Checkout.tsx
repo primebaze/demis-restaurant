@@ -249,7 +249,10 @@ export function Checkout({ data, cancelled }: { data: ShopData; cancelled: boole
         <Link href="/bulk-orders" className="inline-flex flex-1 items-center gap-1.5 text-sm text-stone-400 hover:text-white">
           <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.8} /> Packages
         </Link>
-        <span className="font-[family-name:var(--font-display)] text-[26px] font-semibold tracking-[0.08em]">DEMI&rsquo;S</span>
+        <Link href="/" aria-label="Demi's home">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Demi's Nigerian Restaurant" className="h-7 w-auto" />
+        </Link>
         <span className="flex-1" />
       </header>
 
