@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Icon, IconFont, personColour, personColourLight, initial, firstName, BRANCH } from "./ui";
 import { useData, type Meeting } from "./phone/kit";
 import { TasksScreen, TaskScreen } from "./phone/Tasks";
@@ -416,6 +417,7 @@ type Sub =
 const TABS: Tab[] = ["home", "calendar", "tasks", "manage", "news", "me", "rota"];
 
 function Approved({ me, onSignOut, reload }: { me: ApprovedMe; onSignOut: () => void; reload: () => void }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>(() => {
     if (typeof window === "undefined") return "home";
     const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
@@ -483,15 +485,16 @@ function Approved({ me, onSignOut, reload }: { me: ApprovedMe; onSignOut: () => 
     if (!url.startsWith("/meet")) return;
     const [path, query = ""] = url.split("?");
     const q = new URLSearchParams(query);
-    if (path !== "/meet" && path !== "/meet/") { window.location.href = url; return; }
-    if (q.get("join")) { window.location.href = `/meet/call/${q.get("join")}`; return; }
+    // Moving within the app never reloads the page (a reload would end a call in progress).
+    if (path !== "/meet" && path !== "/meet/") { router.push(url); return; }
+    if (q.get("join")) { router.push(`/meet/call/${q.get("join")}`); return; }
     if (q.get("task")) return setSub({ k: "task", id: q.get("task")! });
     if (q.get("notes")) return setSub({ k: "notes", id: q.get("notes")! });
     if (q.get("reports")) return setSub({ k: "myReports" });
     const t = q.get("tab") as Tab | null;
     setSub(null);
     setTab(t && TABS.includes(t) ? t : "home");
-  }, []);
+  }, [router]);
 
   // Ask once, straight after installing.
   // Skipped if this server has no notification keys (e.g. a local copy), so it never blocks the app.

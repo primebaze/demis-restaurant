@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Outfit } from "next/font/google";
 import localFont from "next/font/local";
+import { CallProvider } from "./call/CallProvider";
 
 // Times and numbers, as in the design (file already in the project).
 const geistMono = localFont({ src: "../fonts/GeistMonoVF.woff", variable: "--font-geist-mono", weight: "100 900", display: "swap" });
@@ -47,7 +48,7 @@ export default function MeetLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className={`${outfit.variable} ${geistMono.variable} min-h-dvh bg-ink-950 font-outfit text-white antialiased`}>
       <style dangerouslySetInnerHTML={{ __html: MOBILE_FIXES }} />
-      {children}
+      <CallProvider>{children}</CallProvider>
     </div>
   );
 }

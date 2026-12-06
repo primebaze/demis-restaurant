@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, IconFont, personColour, personColourLight, initial, firstName, BRANCH } from "../ui";
-import { useCall, type PeerView } from "./useCall";
+import { type PeerView } from "./useCall";
+import { useActiveCall, lastCall } from "./CallProvider";
 
 /*
  * A meeting on any device: 3b waiting for the host, 3 join, 31 in the call (phone),
@@ -80,49 +81,12 @@ function Media({ stream, mirror, style }: { stream: MediaStream | null; mirror?:
   useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; }, [stream]);
   return <video ref={ref} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transform: mirror ? "scaleX(-1)" : undefined, ...style }} />;
 }
-/**
- * Plays one person's sound. Phones (iPhones especially) can refuse to start sound that wasn't
- * started by a tap; when that happens, onBlocked shows a "Tap to hear the call" button.
- */
-function Sound({ stream, muted, peerId, onBlocked }: { stream: MediaStream | null; muted: boolean; peerId: string; onBlocked: () => void }) {
-  const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !stream) return;
-    const start = () => el.play().catch((e) => { if (e?.name === "NotAllowedError") onBlocked(); });
-    if (el.srcObject !== stream) el.srcObject = stream;
-    start();
-    // Their microphone or camera can arrive a moment later: make sure it's still playing.
-    stream.addEventListener("addtrack", start);
-    return () => stream.removeEventListener("addtrack", start);
-  }, [stream, onBlocked]);
-  useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);
-  return <audio ref={ref} data-peer={peerId} data-call-sound="" autoPlay playsInline muted={muted} />;
-}
-
-/** One tap starts every blocked sound in the call. */
-function playAllSound(): Promise<boolean> {
-  const els = Array.from(document.querySelectorAll("audio[data-call-sound]")) as HTMLAudioElement[];
-  return Promise.all(els.map((el) => el.play().then(() => true).catch(() => false))).then((r) => r.every(Boolean));
-}
-
-/**
- * Speaker on or off for this device only. Phones in the same room echo: one phone's speaker
- * plays a voice into another phone's microphone, which sends it round again. With the
- * speaker off on all but one phone in the room, there's nothing to loop. Remembered for the
- * call, so a locked phone that rejoins keeps its choice.
- */
-function useSpeaker(id: string) {
-  const key = `meet-speaker-${id}`;
-  const [on, setOn] = useState(true);
-  useEffect(() => { try { if (sessionStorage.getItem(key) === "off") setOn(false); } catch { /* private mode */ } }, [key]);
-  const toggle = useCallback(() => setOn((v) => { try { sessionStorage.setItem(key, v ? "off" : "on"); } catch { /* private mode */ } return !v; }), [key]);
-  return { on, toggle };
-}
 /** Not (yet) talking to this person: still connecting, dropped, or couldn't connect. */
-const notIn = (p: PeerView) => p.state !== "in";
+const notIn = (p: PeerView) => p.state !== "in" || p.away;
 const STATE_LABEL: Record<PeerView["state"], string> = { in: "", connecting: "Connecting…", reconnecting: "Reconnecting", failed: "Can't connect" };
-const stateIcon = (p: PeerView) => (p.state === "failed" ? "warning" : "sync");
+/** "Away" when their app is in the background; otherwise how the link to them is doing. */
+const stateLabel = (p: PeerView) => (p.away ? "Away" : STATE_LABEL[p.state]);
+const stateIcon = (p: PeerView) => (p.away ? "pause" : p.state === "failed" ? "warning" : "sync");
 
 /** Short notices in the call: "Mercy joined", "Mercy left". Shown for 4 seconds; flat, no glow. */
 function CallNotice({ notice, dark }: { notice: { id: number; text: string } | null; dark: boolean }) {
@@ -167,11 +131,22 @@ export default function CallPage({ id }: { id: string }) {
 
   useEffect(() => { load(); }, [load]);
 
-  const me = detail?.me || { id: 0, name: "" };
-  const call = useCall(id, { id: me.id, name: me.name }, { record: !!detail?.meeting.liveNotes });
-  const speaker = useSpeaker(id);
-  const [soundBlocked, setSoundBlocked] = useState(false);
-  const onBlocked = useCallback(() => setSoundBlocked(true), []);
+  const { call, open, active, speaker, soundBlocked, unblockSound } = useActiveCall();
+  // The app keeps one call. Showing this meeting: make it the app's call (unless another is still on).
+  useEffect(() => {
+    if (detail) open({ id, me: { id: detail.me.id, name: detail.me.name }, record: !!detail.meeting.liveNotes, title: detail.meeting.title });
+  }, [detail, id, open]);
+  const other = !!active && active.id !== id && call.status === "in" ? active : null;
+  const ready = !!active && active.id === id;
+
+  // The app was closed in the background and opened again: rejoin by itself.
+  const autoJoined = useRef(false);
+  useEffect(() => {
+    if (autoJoined.current || !ready || !detail || detail.meeting.status !== "live" || call.status !== "idle") return;
+    if (lastCall()?.id !== id) return;
+    autoJoined.current = true;
+    call.join();
+  }, [ready, detail, id, call]);
 
   // Refresh: every 5s while waiting, every 10s in the call (people panel, live notes).
   useEffect(() => {
@@ -185,8 +160,8 @@ export default function CallPage({ id }: { id: string }) {
 
   // Ended by someone else (or the time limit) and the "ended" message was missed: close the call.
   useEffect(() => {
-    if (call.status === "in" && detail && ["ended", "ready"].includes(detail.meeting.status)) call.leave();
-  }, [call, detail]);
+    if (ready && call.status === "in" && detail && ["ended", "ready"].includes(detail.meeting.status)) call.leave();
+  }, [call, detail, ready]);
 
   // Let in automatically when the host starts it.
   const wasScheduled = useRef(false);
@@ -203,8 +178,14 @@ export default function CallPage({ id }: { id: string }) {
   }
 
   let screen: ReactNode;
-  if (error) screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{error}</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
-  else if (!detail) screen = <Light><Logo /><p style={{ margin: "40px 0 0", color: L.sub, textAlign: "center" }}>Loading the meeting…</p></Light>;
+  if (other) screen = (
+    <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>You&rsquo;re still in {other.title}.</p>
+      <a href={`/meet/call/${other.id}`} style={btnLightWide}>Back to that call</a>
+      <button onClick={() => { call.leave(); setTimeout(load, 300); }} style={{ height: 48, border: 0, background: "transparent", fontSize: 15, color: L.body, fontFamily: "inherit", cursor: "pointer" }}>Leave it, to join this one</button>
+    </Light>
+  );
+  else if (error) screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{error}</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
+  else if (!detail || !ready) screen = <Light><Logo /><p style={{ margin: "40px 0 0", color: L.sub, textAlign: "center" }}>Loading the meeting…</p></Light>;
   else if (call.status === "ended" || (call.status !== "in" && ["ended", "ready"].includes(detail.meeting.status))) screen = <Ended d={detail} seconds={detail.me.seconds} saving={call.pending > 0} onRejoin={detail.meeting.status === "live" ? () => window.location.reload() : undefined} />;
   else if (call.status === "in") screen = wide ? <ComputerCall d={detail} call={call} speaker={speaker} /> : <PhoneCall d={detail} call={call} speaker={speaker} />;
   else if (detail.meeting.status === "missed") screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{detail.meeting.title} was missed: it wasn&rsquo;t started on its day.</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
@@ -216,13 +197,12 @@ export default function CallPage({ id }: { id: string }) {
       <IconFont />
       <style>{`html,body{background:${call.status === "in" && !wide ? D.bg : L.page};overflow-x:clip}`}</style>
       {screen}
-      {call.peers.map((p) => <Sound key={p.peerId} peerId={p.peerId} stream={p.stream} muted={!speaker.on} onBlocked={onBlocked} />)}
       {call.status === "in" && soundBlocked && (
-        <button onClick={() => playAllSound().then((ok) => ok && setSoundBlocked(false))} style={{ position: "fixed", left: "50%", top: "calc(env(safe-area-inset-top) + 120px)", transform: "translateX(-50%)", zIndex: 51, height: 52, padding: "0 22px", border: 0, borderRadius: 26, background: "#ffffff", color: "#141414", fontSize: 16, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.3)", cursor: "pointer" }}>
+        <button onClick={unblockSound} style={{ position: "fixed", left: "50%", top: "calc(env(safe-area-inset-top) + 120px)", transform: "translateX(-50%)", zIndex: 51, height: 52, padding: "0 22px", border: 0, borderRadius: 26, background: "#ffffff", color: "#141414", fontSize: 16, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 8, boxShadow: "0 6px 18px rgba(0,0,0,0.3)", cursor: "pointer" }}>
           <Icon name="volume_up" size={22} />Tap to hear the call
         </button>
       )}
-      {call.status === "in" && <CallNotice notice={call.notice} dark={!wide} />}
+      {call.status === "in" && ready && <CallNotice notice={call.notice} dark={!wide} />}
     </>
   );
 }
@@ -286,7 +266,7 @@ function Join({ d, mic, cam, onMic, onCam, onJoin, busy, error }: { d: Detail; m
         <button aria-label={cam ? "Camera on" : "Camera off"} aria-pressed={cam} onClick={onCam} style={roundLight(!cam)}><Icon name={cam ? "videocam" : "videocam_off"} size={23} fill={cam} /></button>
         <button onClick={onJoin} disabled={busy} style={{ flex: 1, height: 56, border: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 28, background: L.ink, color: "#ffffff", fontSize: 16, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}>{busy ? "Joining…" : "Join now"}<Icon name="arrow_forward" size={20} /></button>
       </div>
-      <p style={{ margin: "-6px 0 0", textAlign: "center", fontSize: 12, color: L.sub }}>On iPhone, keep this screen open during the meeting</p>
+      <p style={{ margin: "-6px 0 0", textAlign: "center", fontSize: 12, color: L.sub }}>You can use the rest of the app during the call. On iPhone, leaving the app pauses your microphone.</p>
       <p style={{ margin: "-8px 0 0", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: L.sub, textAlign: "center" }}><Icon name="volume_off" size={15} />Same room as others? Turn your speaker off.</p>
     </Light>
   );
@@ -393,7 +373,7 @@ function Ended({ d, seconds, onRejoin, saving }: { d: Detail; seconds: number; o
   );
 }
 
-type Call = ReturnType<typeof useCall>;
+type Call = ReturnType<typeof useActiveCall>["call"];
 
 function useTimer(start: number) {
   const [now, setNow] = useState(Date.now());
@@ -460,7 +440,7 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
             <>
               {main.cam && hasVideo(main.stream) ? <Media stream={main.stream} /> : (() => { const c = personColour(main.clockinId); return <span style={{ width: 96, height: 96, borderRadius: "50%", background: c.bg, color: c.fg, fontSize: 38, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", opacity: notIn(main) ? 0.5 : 1 }}>{initial(main.name)}</span>; })()}
               <span style={{ ...glass, position: "absolute", left: 12, top: 12, height: 30, padding: "0 12px", borderRadius: 15, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500 }}>
-                <Icon name={notIn(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{notIn(main) ? ` · ${STATE_LABEL[main.state].toLowerCase()}` : ""}
+                <Icon name={notIn(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{notIn(main) ? ` · ${stateLabel(main).toLowerCase()}` : ""}
               </span>
             </>
           ) : <p style={{ margin: 0, padding: 24, textAlign: "center", color: D.muted }}>You&rsquo;re in. Waiting for others to join…</p>}
@@ -479,7 +459,7 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
             {rest.map((p) => { const c = personColour(p.clockinId); return (
               <div role="listitem" key={p.peerId} style={{ position: "relative", height: 92, borderRadius: 18, overflow: "hidden", background: D.card, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `2px solid ${L.orange}` : "none", outlineOffset: -2 }}>
                 {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 42, height: 42, borderRadius: "50%", background: c.bg, color: c.fg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 600, opacity: notIn(p) ? 0.5 : 1 }}>{initial(p.name)}</span>}
-                {notIn(p) && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: p.state === "failed" ? "rgba(239,68,68,0.16)" : "rgba(251,191,36,0.15)", color: p.state === "failed" ? "#fca5a5" : "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name={stateIcon(p)} size={12} />{STATE_LABEL[p.state]}</span>}
+                {notIn(p) && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: p.state === "failed" ? "rgba(239,68,68,0.16)" : "rgba(251,191,36,0.15)", color: p.state === "failed" ? "#fca5a5" : "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name={stateIcon(p)} size={12} />{stateLabel(p)}</span>}
                 {!p.mic && <Icon name="mic_off" size={16} style={{ position: "absolute", top: 8, right: 8, color: D.muted }} />}
                 <span style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontSize: 11, color: "#d4d4d4" }}>{firstName(p.name)}</span>
               </div>
@@ -536,7 +516,7 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
     return (
       <div key={p.peerId} style={{ gridColumn: big ? "span 2" : undefined, gridRow: big ? "span 2" : undefined, position: "relative", borderRadius: 18, overflow: "hidden", background: p.cam && hasVideo(p.stream) ? "#2a1d14" : `linear-gradient(160deg, ${c.bg}, ${c.bg}cc)`, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `3px solid ${L.orange}` : "none", outlineOffset: -3, minHeight: 0 }}>
         {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 66, height: 66, borderRadius: "50%", background: c.fg, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 600, opacity: notIn(p) ? 0.55 : 1 }}>{initial(p.name)}</span>}
-        {notIn(p) && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: p.state === "failed" ? "#b91c1c" : "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name={stateIcon(p)} size={15} />{STATE_LABEL[p.state]}</span>}
+        {notIn(p) && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: p.state === "failed" ? "#b91c1c" : "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name={stateIcon(p)} size={15} />{stateLabel(p)}</span>}
         {big && caption && <div style={{ ...glass, position: "absolute", left: "50%", bottom: 62, transform: "translateX(-50%)", maxWidth: "80%", padding: "8px 14px", borderRadius: 12, fontSize: 14, lineHeight: 1.4, textAlign: "center" }}><span style={{ fontWeight: 600 }}>{caption.name}:</span> {caption.text.length > 140 ? "…" + caption.text.slice(-140) : caption.text}</div>}
         <div style={{ position: "absolute", left: big ? 12 : 10, right: big ? 12 : 10, bottom: big ? 12 : 10, display: "flex", alignItems: "center", gap: big ? 8 : 6 }}>
           {(p.speaking || !p.mic) && <span role="img" aria-label={p.mic ? "Speaking" : "Muted"} style={{ ...glass, width: big ? 34 : 30, height: big ? 34 : 30, borderRadius: 17, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={p.mic ? "graphic_eq" : "mic_off"} size={big ? 18 : 16} /></span>}
