@@ -91,13 +91,14 @@ export function CalendarScreen({ shifts, onTask, onRota, onNotes }: { shifts: Sh
 }
 
 /** The meetings I was in, newest first, for "Meeting notes" on the Me screen. */
-export function NotesListScreen({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+/** Past meetings' notes. `all` (managers, from Manage): every meeting, not only ones they were in. */
+export function NotesListScreen({ onBack, onOpen, all = false }: { onBack: () => void; onOpen: (id: string) => void; all?: boolean }) {
   const today = londonToday();
   const { data, error } = useData<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${addDays(today, -120)}&to=${today}`);
-  const list = (data?.meetings || []).filter((m) => (m.status === "ready" || m.status === "ended") && m.mineJoined && !m.private).reverse();
+  const list = (data?.meetings || []).filter((m) => (m.status === "ready" || m.status === "ended") && (all || m.mineJoined) && !m.private).reverse();
   return (
     <Screen>
-      <Back onBack={onBack} title="Meeting notes" sub="Meetings you were in" />
+      <Back onBack={onBack} title="Meeting notes" sub={all ? "Past meetings: summary, transcript and tasks" : "Meetings you were in"} />
       {error && <p style={{ margin: 0, color: D.muted }}>{error}</p>}
       {!data && !error && <div style={{ height: 70, borderRadius: 20, background: D.card }} />}
       {data && list.length === 0 && <p style={{ margin: 0, padding: "14px 16px", borderRadius: 20, background: D.card, color: D.muted, lineHeight: 1.5 }}>No notes yet. After a meeting you were in, its summary, decisions and your tasks appear here.</p>}

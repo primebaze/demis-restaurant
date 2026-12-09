@@ -20,7 +20,7 @@ const mins = (iso: string) => {
 };
 const headline = (b: string) => { const f = b.split(/(?<=[.!?])\s|\n/)[0].trim(); return f.length > 70 ? f.slice(0, 67) + "…" : f; };
 
-export function ManageScreen({ onPost, onReviewTasks }: { onPost: () => void; onReviewTasks: (meetingId: string) => void }) {
+export function ManageScreen({ onPost, onReviewTasks, onNotes }: { onPost: () => void; onReviewTasks: (meetingId: string) => void; onNotes: () => void }) {
   const devices = useData<{ pending: Device[] }>("/api/meet/devices");
   const hours = useData<{ fixes: Fix[] }>("/api/meet/hours/manage");
   const reports = useData<{ reports: Report[] }>("/api/meet/reports?manage=1");
@@ -144,7 +144,11 @@ export function ManageScreen({ onPost, onReviewTasks }: { onPost: () => void; on
         </article>
       ))}
       <div style={{ display: "flex", flexDirection: "column", borderRadius: 22, background: D.card, overflow: "hidden" }}>
-        {link("/meet/rota/requests", "swap_horiz", "Swap requests", swaps, D.peach, true)}
+        <button onClick={onNotes} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 54, padding: "0 14px", border: 0, background: "transparent", color: "#ffffff", fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+          <Icon name="auto_stories" size={21} /><span style={{ flex: 1, fontSize: 15 }}>Meeting notes</span>
+          <Icon name="chevron_right" size={20} style={{ color: D.faint }} />
+        </button>
+        {link("/meet/rota/requests", "swap_horiz", "Swap requests", swaps, D.peach)}
         {link("/meet/rota/requests", "beach_access", "Time off", timeoff, D.peach)}
         {link("/meet/reports", "flag", "Reports", otherReports, D.peach)}
         {link("/meet/tasks", "notifications", "Nudge overdue tasks", overdue, "#ffffff", false, true)}
