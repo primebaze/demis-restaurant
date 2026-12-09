@@ -39,6 +39,8 @@ export type Notice = {
   tag?: string;
   /** Material Symbol shown in the app's Notifications list (design 16). */
   icon?: string;
+  /** Someone is ringing them into a call: the notification stays up and buzzes again. */
+  ring?: boolean;
 };
 
 /**
@@ -65,7 +67,7 @@ export async function notifyPeople(clockinIds: number[], notice: Notice, opts: {
   let pushed = 0;
 
   if (setup() && subs.length) {
-    const payload = JSON.stringify({ title: notice.title, body: notice.body, url: notice.url || "/meet", tag: notice.tag });
+    const payload = JSON.stringify({ title: notice.title, body: notice.body, url: notice.url || "/meet", tag: notice.tag, ring: !!notice.ring });
     await Promise.all(
       subs.map(async (s) => {
         try {

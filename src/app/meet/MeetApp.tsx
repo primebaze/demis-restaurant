@@ -839,16 +839,10 @@ function Home({ me, rota, requests, onRota, reload, onTask, onAlerts, onTasks, o
 
   const from = new Date(Date.now() - 30 * 86400_000).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
   const to = new Date(Date.now() + 30 * 86400_000).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
-  const meetingsQ = useData<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${from}&to=${to}`);
+  // Checked every 10 seconds, so "Ongoing meeting" appears when a manager starts one and goes
+  // when it ends, without reopening the app.
+  const meetingsQ = useData<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${from}&to=${to}`, 10_000);
   const meetings = (meetingsQ.data?.meetings || []).filter((m) => m.mineInvited || m.mineJoined);
-  // Check every 15 seconds, so "Ongoing meeting" appears when a manager starts one, without reopening the app.
-  const reloadMeetings = meetingsQ.reload;
-  useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible") reloadMeetings(); }, 15_000);
-    return () => clearInterval(t);
-    // reload is a new function each render; one timer for the screen's life is enough.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const tasks = (useData<{ tasks: HomeTask[] }>("/api/meet/tasks").data?.tasks || []).filter((t) => t.status !== "done");
   const unread = useData<{ unread: number }>("/api/meet/alerts").data?.unread || 0;
 

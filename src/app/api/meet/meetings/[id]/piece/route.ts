@@ -44,8 +44,12 @@ export async function POST(req: Request, { params }: Ctx) {
       return NextResponse.json({ error: "Bad piece" }, { status: 400 });
     }
     const room = !!body.room && me.manager && m.kind === "room";
+    const clockinId = room ? 0 : me.person.id;
+    // A retry after the reply got lost (bad signal): the piece is already saved, don't add it twice.
+    const already = await prisma.meetRecording.findFirst({ where: { meetingId: m.id, clockinId, seq, startMs: Math.round(startMs) }, select: { id: true } });
+    if (already) return NextResponse.json({ ok: true, id: already.id, again: true });
     const rec = await prisma.meetRecording.create({
-      data: { meetingId: m.id, clockinId: room ? 0 : me.person.id, seq, startMs: Math.round(startMs), path: body.path, mime: String(body.mime || "").slice(0, 60) },
+      data: { meetingId: m.id, clockinId, seq, startMs: Math.round(startMs), path: body.path, mime: String(body.mime || "").slice(0, 60) },
     });
     // Saved. Transcribing is a separate request (action "transcribe") the phone sends without waiting,
     // so uploads, and ending the meeting, never wait for the transcription service.

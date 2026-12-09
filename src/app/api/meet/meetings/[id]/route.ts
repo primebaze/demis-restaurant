@@ -35,6 +35,27 @@ async function notesFor(m: MeetMeeting, nameOf: (id: number) => string) {
   };
 }
 
+/** Who has tapped "I'm ready" on the waiting screen (each phone repeats it every 15s while open). */
+const READY_FOR_MS = 40_000;
+async function readyIds(meetingId: string): Promise<number[]> {
+  const rows = await prisma.meetSignal.findMany({ where: { meetingId, kind: "ready", createdAt: { gt: new Date(Date.now() - READY_FOR_MS) } }, select: { fromPeer: true } });
+  return [...new Set(rows.map((r) => Number(r.fromPeer)).filter((n) => Number.isInteger(n)))];
+}
+
+/** Make it live. Only the request that flips it does the rest (two phones can race here). */
+async function startMeeting(m: MeetMeeting, by: string, notifyIds: number[]) {
+  const now = new Date();
+  const flipped = await prisma.meetMeeting.updateMany({ where: { id: m.id, status: "scheduled" }, data: { status: "live", startedAt: now } });
+  if (!flipped.count) return;
+  // Who started it (and how early), for when a meeting goes live unexpectedly.
+  const early = Math.round((m.startsAt.getTime() - now.getTime()) / 60_000);
+  await prisma.meetLog.create({ data: { action: "meeting_started", target: m.id, by: `${by.slice(0, 80)}${early > 0 ? ` (${early} min early)` : ""}` } }).catch(() => {});
+  await prisma.meetSignal.deleteMany({ where: { meetingId: m.id, kind: "ready" } }).catch(() => {});
+  if (m.kind === "call" && notifyIds.length) {
+    await notifyPeople(notifyIds, { title: "Your meeting has started", body: `${m.title} · tap to join`, url: `/meet?join=${m.id}`, tag: `meet-${m.id}`, icon: "videocam" }, { email: false }).catch(() => null);
+  }
+}
+
 async function view(m: MeetMeeting, list: MeetAttendee[], me: NonNullable<Awaited<ReturnType<typeof requireMeet>>>, unlocked = false) {
   const people = await activePeople().catch(() => []);
   const nameOf = (id: number) => people.find((p) => p.id === id)?.name || "Someone";
@@ -76,6 +97,8 @@ async function view(m: MeetMeeting, list: MeetAttendee[], me: NonNullable<Awaite
       };
     })() : null,
     ready: { transcription: transcriptionReady(), summary: summaryReady() },
+    // Waiting screen: who has tapped "I'm ready" (the call starts once every invited person has).
+    readyIn: m.status === "scheduled" && m.kind === "call" ? await readyIds(m.id) : [],
   };
 }
 
@@ -95,7 +118,8 @@ export async function GET(_req: Request, { params }: Ctx) {
 
 /**
  * POST { action, ... }
- *   anyone invited: join · here · leave · netlog {peer, state, local, remote, relay}
+ *   anyone invited: join · here · leave · netlog {peer, state, local, remote, relay} · ready {on}
+ *                   ring {clockinIds} (once in the call)
  *   managers:       start · end · cancel · process · notes {summary, decisions} · invite {ids}
  *                   room {present: ids} · speakers {map} · unlock {pin}
  */
@@ -141,6 +165,43 @@ export async function POST(req: Request, { params }: Ctx) {
       return NextResponse.json({ ok: true });
     }
 
+    if (body.action === "ready") {
+      // "I'm ready" on the waiting screen (repeated every 15s while it's open; on: false when they leave it).
+      // Once every invited person is ready, the call starts by itself.
+      if (m.status === "live") return NextResponse.json({ ok: true, started: true });
+      if (m.status !== "scheduled" || m.kind !== "call" || londonDate(m.startsAt) !== londonDate(now)) return NextResponse.json({ ok: true, started: false });
+      await prisma.meetSignal.deleteMany({ where: { meetingId: m.id, kind: "ready", fromPeer: String(me.person.id) } });
+      if (body.on === false) return NextResponse.json({ ok: true, started: false });
+      await prisma.meetSignal.create({ data: { meetingId: m.id, fromPeer: String(me.person.id), kind: "ready" } });
+      const invited = found.attendees.filter((a) => a.invited).map((a) => a.clockinId);
+      const ready = new Set(await readyIds(m.id));
+      if (invited.length >= 2 && invited.every((cid) => ready.has(cid))) {
+        await startMeeting(m, "everyone was ready", []);
+        return NextResponse.json({ ok: true, started: true });
+      }
+      return NextResponse.json({ ok: true, started: false, ready: ready.size, of: invited.length });
+    }
+
+    if (body.action === "remind" || body.action === "ring") {
+      // Ring people who aren't in the call yet: a notification on their phone that opens the call.
+      // Anyone in the call can ring; each person at most once every 20 seconds.
+      if (m.status !== "live" || !mine?.joinedAt) return NextResponse.json({ error: "Join the call to ring people" }, { status: 400 });
+      const asked: number[] = Array.isArray(body.clockinIds) ? body.clockinIds.map(Number) : [Number(body.clockinId)];
+      const targets = asked.filter((cid) => cid !== me.person.id && found.attendees.some((x) => x.clockinId === cid)).slice(0, 50);
+      if (!targets.length) return NextResponse.json({ error: "Nobody to ring" }, { status: 400 });
+      const recent = await prisma.meetLog.findMany({ where: { action: "meeting_ring", target: m.id, createdAt: { gt: new Date(Date.now() - 20_000) } }, select: { by: true } });
+      const rung = new Set(recent.map((r) => r.by));
+      const rangOk: number[] = [];
+      const noPhone: number[] = [];
+      for (const cid of targets) {
+        if (rung.has(`to=${cid}`)) { rangOk.push(cid); continue; }
+        const r = await notifyPeople([cid], { title: `${firstNameOf(me.person.name)} is calling you`, body: `${m.title}. Tap to join the call.`, url: `/meet?join=${m.id}`, tag: `ring-${m.id}`, icon: "videocam", ring: true }, { email: false }).catch(() => null);
+        await prisma.meetLog.create({ data: { action: "meeting_ring", target: m.id, by: `to=${cid}` } }).catch(() => {});
+        (r?.pushed ? rangOk : noPhone).push(cid);
+      }
+      return NextResponse.json({ ok: true, rang: rangOk, noPhone });
+    }
+
     if (!me.manager) return NextResponse.json({ error: "Managers only" }, { status: 403 });
 
     if (body.action === "start") {
@@ -151,11 +212,8 @@ export async function POST(req: Request, { params }: Ctx) {
       if (londonDate(m.startsAt) !== londonDate(now)) {
         return NextResponse.json({ error: `This meeting is on ${dayLabel(londonDate(m.startsAt))}. Start it on the day, or set up a new one for today.` }, { status: 400 });
       }
-      await prisma.meetMeeting.update({ where: { id: m.id }, data: { status: "live", startedAt: now } });
-      const invited = found.attendees.filter((a) => a.invited && a.clockinId !== me.person.id).map((a) => a.clockinId);
-      if (m.kind === "call") {
-        await notifyPeople(invited, { title: "Your meeting has started", body: `${m.title} · tap to join`, url: `/meet?join=${m.id}`, tag: `meet-${m.id}`, icon: "videocam" }, { email: false }).catch(() => null);
-      }
+      const invited = found.attendees.filter((a) => a.invited).map((a) => a.clockinId);
+      await startMeeting(m, me.person.name, invited.filter((cid) => cid !== me.person.id));
       return NextResponse.json({ ok: true });
     }
     if (body.action === "end") {
@@ -190,13 +248,6 @@ export async function POST(req: Request, { params }: Ctx) {
       }
       const fresh = ids.filter((x: number) => !found.attendees.some((a) => a.clockinId === x && a.invited));
       await notifyPeople(fresh, { title: m.status === "live" ? `Join now: ${m.title}` : `Invite: ${m.title}`, body: m.status === "live" ? "The meeting has started. Tap to join." : `${dayLabel(londonDate(m.startsAt))} at ${londonHM(m.startsAt)}`, url: m.status === "live" ? `/meet?join=${m.id}` : "/meet?tab=calendar", tag: `meet-${m.id}`, icon: m.status === "live" ? "videocam" : "event" }).catch(() => null);
-      return NextResponse.json({ ok: true });
-    }
-    if (body.action === "remind") {
-      const cid = Number(body.clockinId);
-      const a = found.attendees.find((x) => x.clockinId === cid);
-      if (!a || m.status !== "live") return NextResponse.json({ error: "Can't remind them now" }, { status: 400 });
-      await notifyPeople([cid], { title: `${firstNameOf(me.person.name)} is waiting for you`, body: `${m.title} has started. Tap to join.`, url: `/meet?join=${m.id}`, tag: `meet-${m.id}`, icon: "videocam" }, { email: false }).catch(() => null);
       return NextResponse.json({ ok: true });
     }
     if (body.action === "room") {

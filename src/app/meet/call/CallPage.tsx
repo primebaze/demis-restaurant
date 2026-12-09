@@ -19,6 +19,7 @@ type Detail = {
   notes: { tasks: { id: string; title: string; ownerId: number; dueDate: string; status: string }[] } | null;
   live: { lines: { ms: number; name: string; text: string }[]; talk: { name: string; pct: number }[] } | null;
   ready: { transcription: boolean; summary: boolean };
+  readyIn?: number[];
 };
 
 const L = { page: "#f6f4f1", ink: "#141414", sub: "#6e6a65", body: "#3b3834", line: "#f0ece7", coral: "#c2410c", coralBg: "#fff1ec", accent: "#e2552b", orange: "#f2643a" };
@@ -140,12 +141,16 @@ export default function CallPage({ id }: { id: string }) {
   const ready = !!active && active.id === id;
 
   // The app was closed in the background and opened again: rejoin by itself.
+  // Also: they tapped "I'm ready" and everyone else did too, so the call started: straight in.
   const autoJoined = useRef(false);
+  const iAmReady = useRef(false);
   useEffect(() => {
     if (autoJoined.current || !ready || !detail || detail.meeting.status !== "live" || call.status !== "idle") return;
-    if (lastCall()?.id !== id) return;
+    if (lastCall()?.id !== id && !iAmReady.current) return;
     autoJoined.current = true;
-    call.join();
+    if (iAmReady.current) join(); else call.join();
+    // join() reads the latest mic/camera choice; it's fine for it to be this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, detail, id, call]);
 
   // Refresh: every 5s while waiting, every 10s in the call (people panel, live notes).
@@ -189,7 +194,7 @@ export default function CallPage({ id }: { id: string }) {
   else if (call.status === "ended" || (call.status !== "in" && ["ended", "ready"].includes(detail.meeting.status))) screen = <Ended d={detail} seconds={detail.me.seconds} saving={call.pending > 0} onRejoin={detail.meeting.status === "live" ? () => window.location.reload() : undefined} />;
   else if (call.status === "in") screen = wide ? <ComputerCall d={detail} call={call} speaker={speaker} /> : <PhoneCall d={detail} call={call} speaker={speaker} />;
   else if (detail.meeting.status === "missed") screen = <Light><Logo /><p style={{ margin: "40px 0 0", fontSize: 17, textAlign: "center" }}>{detail.meeting.title} was missed: it wasn&rsquo;t started on its day.</p><a href="/meet" style={btnLightWide}>Back to the app</a></Light>;
-  else if (detail.meeting.status === "scheduled") screen = <Waiting d={detail} mic={wantMic} cam={wantCam} onMic={() => setWantMic(!wantMic)} onCam={() => setWantCam(!wantCam)} reload={load} />;
+  else if (detail.meeting.status === "scheduled") screen = <Waiting d={detail} mic={wantMic} cam={wantCam} onMic={() => setWantMic(!wantMic)} onCam={() => setWantCam(!wantCam)} reload={load} onReady={(v) => { iAmReady.current = v; }} />;
   else screen = <Join d={detail} mic={wantMic} cam={wantCam} onMic={() => setWantMic(!wantMic)} onCam={() => setWantCam(!wantCam)} onJoin={join} busy={call.status === "joining"} error={call.error} />;
 
   return (
@@ -273,14 +278,55 @@ function Join({ d, mic, cam, onMic, onCam, onJoin, busy, error }: { d: Detail; m
 }
 
 /* ─── 3b · Waiting for the host ─── */
-function Waiting({ d, mic, cam, onMic, onCam, reload }: { d: Detail; mic: boolean; cam: boolean; onMic: () => void; onCam: () => void; reload: () => void }) {
+function Waiting({ d, mic, cam, onMic, onCam, reload, onReady }: { d: Detail; mic: boolean; cam: boolean; onMic: () => void; onCam: () => void; reload: () => void; onReady: (on: boolean) => void }) {
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
+  const today = d.meeting.date === new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  // "I'm ready": the call starts by itself once everyone invited has tapped it.
+  const readyCheck = d.meeting.kind === "call" && today;
+  const [imReady, setImReady] = useState(false);
+  const invitedAll = d.attendees.filter((a) => a.invited);
+  const readySet = new Set(d.readyIn || []);
+  if (imReady) readySet.add(d.me.id);
+  const readyCount = invitedAll.filter((a) => readySet.has(a.id)).length;
+  const toGo = invitedAll.length - readyCount;
+  const cb = useRef({ reload, onReady });
+  cb.current = { reload, onReady };
+  const wasReady = useRef(false);
+  useEffect(() => {
+    cb.current.onReady(imReady);
+    const reload = () => cb.current.reload();
+    const url = `/api/meet/meetings/${d.meeting.id}`;
+    const say = (on: boolean) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ready", on }), keepalive: !on }).then((r) => r.json()).catch(() => null);
+    if (!imReady) {
+      // Tapped undo: take it back straight away, so the others' count drops.
+      if (wasReady.current) say(false).then(() => reload());
+      wasReady.current = false;
+      return;
+    }
+    wasReady.current = true;
+    say(true).then((r) => { if (r?.started) reload(); });
+    // Repeated while this screen is open: someone who wanders off stops counting as ready.
+    const t = setInterval(() => say(true).then((r) => { if (r?.started) reload(); }), 15_000);
+    const off = () => navigator.sendBeacon?.(url, new Blob([JSON.stringify({ action: "ready", on: false })], { type: "application/json" }));
+    window.addEventListener("pagehide", off);
+    return () => { clearInterval(t); window.removeEventListener("pagehide", off); };
+  }, [imReady, d.meeting.id]);
+  // Leaving this screen (not because the call started) takes back "ready".
+  const statusRef = useRef(d.meeting.status);
+  statusRef.current = d.meeting.status;
+  useEffect(() => () => {
+    if (statusRef.current === "scheduled") fetch(`/api/meet/meetings/${d.meeting.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ready", on: false }), keepalive: true }).catch(() => {});
+  }, [d.meeting.id]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = new Date(d.meeting.startsAt).getTime() - now;
   const pct = Math.max(0, Math.min(100, 100 - (left / (15 * 60_000)) * 100));
   const others = d.attendees.filter((a) => a.id !== d.me.id && a.invited);
+  // Starting more than 5 minutes early asks once more, so it can't happen by mistake.
+  const [sure, setSure] = useState(false);
+  const early = left > 5 * 60_000;
   async function start() {
+    if ((early || (readyCheck && toGo > 0)) && !sure) { setSure(true); return; }
     setBusy(true);
     await fetch(`/api/meet/meetings/${d.meeting.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "start" }) }).catch(() => {});
     setBusy(false);
@@ -298,10 +344,25 @@ function Waiting({ d, mic, cam, onMic, onCam, reload }: { d: Detail; mic: boolea
         </div>
         <div>
           <h1 style={{ margin: 0, fontSize: 23, fontWeight: 600, letterSpacing: "-0.025em" }}>Starts at {d.meeting.time}</h1>
-          <p style={{ margin: "6px 0 0", fontSize: 14, color: L.sub, lineHeight: 1.5 }}>{d.meeting.title}. {d.me.manager ? "Start it when everyone's ready." : "You'll be let in automatically when a manager starts it."}</p>
+          <p style={{ margin: "6px 0 0", fontSize: 14, color: L.sub, lineHeight: 1.5 }}>{d.meeting.title}. {readyCheck ? "It starts when everyone has tapped I'm ready." : d.me.manager ? "Start it when everyone's ready." : "You'll be let in automatically when a manager starts it."}</p>
         </div>
       </div>
-      {others.length > 0 && (
+      {readyCheck && invitedAll.length > 1 ? (
+        <section aria-labelledby="w-h" style={{ borderRadius: 24, background: "#ffffff", padding: 16, boxShadow: "0 1px 2px rgba(20,20,20,0.05)" }}>
+          <div style={{ display: "flex", alignItems: "center", margin: "0 0 10px" }}>
+            <h2 id="w-h" style={{ margin: 0, flex: 1, fontSize: 14, fontWeight: 600 }}>{toGo === 0 ? "Everyone's ready" : `Waiting for ${toGo} more ${toGo === 1 ? "person" : "people"}`}</h2>
+            <span aria-label={`${readyCount} of ${invitedAll.length} ready`} style={{ fontFamily: mono, fontSize: 14, fontWeight: 600 }}>{readyCount}/{invitedAll.length}</span>
+          </div>
+          <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: L.page, overflow: "hidden", marginBottom: 12 }}>
+            <div style={{ width: `${(readyCount / invitedAll.length) * 100}%`, height: "100%", background: "#16a34a", transition: "width 300ms" }} />
+          </div>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            {invitedAll.slice(0, 12).map((a) => { const col = personColourLight(a.id); const r = readySet.has(a.id); return (
+              <li key={a.id} style={{ display: "flex", alignItems: "center", gap: 10 }}><span style={{ width: 34, height: 34, borderRadius: "50%", background: col.bg, color: col.fg, fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{initial(a.name)}</span>{a.id === d.me.id ? "You" : firstName(a.name)}<span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: r ? 600 : 400, color: r ? "#15803d" : L.sub }}>{r ? <><Icon name="check_circle" size={16} fill />Ready</> : "Not yet"}</span></li>
+            ); })}
+          </ul>
+        </section>
+      ) : others.length > 0 && (
         <section aria-labelledby="w-h" style={{ borderRadius: 24, background: "#ffffff", padding: 16, boxShadow: "0 1px 2px rgba(20,20,20,0.05)" }}>
           <h2 id="w-h" style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 600 }}>Invited with you</h2>
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -311,12 +372,25 @@ function Waiting({ d, mic, cam, onMic, onCam, reload }: { d: Detail; mic: boolea
           </ul>
         </section>
       )}
-      {d.me.manager && d.meeting.date !== new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" }) ? (
+      {readyCheck && (
+        <button onClick={() => setImReady(!imReady)} aria-pressed={imReady} style={{ height: 52, border: 0, borderRadius: 26, background: imReady ? "#dcfce7" : "#16a34a", color: imReady ? "#14532d" : "#ffffff", fontSize: 15, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+          <Icon name={imReady ? "check_circle" : "front_hand"} size={20} fill />{imReady ? (toGo === 0 ? "Starting…" : "You're ready (tap to undo)") : "I'm ready"}
+        </button>
+      )}
+      <CopyLink d={d} light />
+      {d.me.manager && !today ? (
         <p style={{ margin: 0, padding: "14px 16px", borderRadius: 20, background: "#ffffff", fontSize: 14, color: L.sub, textAlign: "center" }}>
           This meeting is on {new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d.meeting.date}T12:00:00Z`))}. You can start it on the day.
         </p>
+      ) : d.me.manager && readyCheck ? (
+        toGo > 0 && <button onClick={start} disabled={busy} style={{ height: 44, border: 0, borderRadius: 22, background: "transparent", color: L.body, fontSize: 14, fontWeight: 500, fontFamily: "inherit", textDecoration: "underline", cursor: "pointer" }}>{busy ? "Starting…" : sure ? `Yes, start without ${toGo === 1 ? "them" : `the other ${toGo}`}${early ? ` (${Math.round(left / 60_000)} min early)` : ""}` : "Start now without waiting"}</button>
+      ) : readyCheck ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderRadius: 20, background: L.coralBg }}>
+          <Icon name="notifications_active" size={22} fill style={{ color: L.accent }} />
+          <p style={{ margin: 0, flex: 1, fontSize: 13, color: "#7c2d12", lineHeight: 1.45 }}>Keep this screen open. You&rsquo;ll go straight in when everyone&rsquo;s ready.</p>
+        </div>
       ) : d.me.manager ? (
-        <button onClick={start} disabled={busy} style={{ height: 52, border: 0, borderRadius: 26, background: L.ink, color: "#ffffff", fontSize: 15, fontWeight: 500, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}><Icon name="videocam" size={20} fill />{busy ? "Starting…" : "Start the meeting now"}</button>
+        <button onClick={start} disabled={busy} style={{ height: 52, border: 0, borderRadius: 26, background: L.ink, color: "#ffffff", fontSize: 15, fontWeight: 500, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}><Icon name="videocam" size={20} fill />{busy ? "Starting…" : sure && early ? `Yes, start it ${Math.round(left / 60_000)} min early` : "Start the meeting now"}</button>
       ) : (
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderRadius: 20, background: L.coralBg }}>
           <Icon name="notifications_active" size={22} fill style={{ color: L.accent }} />
@@ -410,10 +484,99 @@ function useLimitWarning(stopsAt?: string) {
 
 type Speaker = { on: boolean; toggle: () => void };
 
+/**
+ * A link to the meeting to paste anywhere (WhatsApp, a text). On phones it opens the share sheet;
+ * elsewhere it copies. The link opens the meeting in the app (staff sign in first if they need to).
+ */
+function CopyLink({ d, light }: { d: Detail; light?: boolean }) {
+  const [done, setDone] = useState("");
+  async function go() {
+    const url = `${window.location.origin}/meet?join=${d.meeting.id}`;
+    const text = `${d.meeting.title} at ${d.meeting.time}. Join here:`;
+    try {
+      if (navigator.share && /iPhone|iPad|Android/i.test(navigator.userAgent)) { await navigator.share({ title: d.meeting.title, text, url }); return; }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setDone("Link copied. Paste it in a message.");
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return; // closed the share sheet
+      setDone(url); // couldn't copy: show it to copy by hand
+    }
+    setTimeout(() => setDone(""), 6000);
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+      <button onClick={go} style={{ height: 44, padding: "0 18px", border: 0, borderRadius: 22, background: light ? "#ffffff" : D.btn, color: light ? L.ink : "#ffffff", boxShadow: light ? "inset 0 0 0 1px #e6e1db" : "none", fontSize: 14, fontWeight: 500, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+        <Icon name="link" size={19} />Copy meeting link
+      </button>
+      {done && <p role="status" style={{ margin: 0, fontSize: 12, color: light ? L.sub : "#d4d4d4", textAlign: "center", wordBreak: "break-all" }}>{done}</p>}
+    </div>
+  );
+}
+
+/** Invited people who aren't in the call right now (going by who this phone can hear). */
+function notHere(d: Detail, call: Call) {
+  const inCall = new Set(call.peers.map((p) => p.clockinId));
+  return d.attendees.filter((a) => a.invited && a.id !== d.me.id && !inCall.has(a.id));
+}
+
+/** Ring people into the call: a notification on their phone. Returns a short line to show. */
+async function ring(d: Detail, people: Attendee[]): Promise<string> {
+  const res = await fetch(`/api/meet/meetings/${d.meeting.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ring", clockinIds: people.map((a) => a.id) }) }).catch(() => null);
+  const r = res && (await res.json().catch(() => null));
+  if (!res?.ok || !r) return r?.error || "Couldn't ring them. Check your connection.";
+  const names = (ids: number[]) => {
+    const n = people.filter((a) => ids.includes(a.id)).map((a) => firstName(a.name));
+    return n.length <= 2 ? n.join(" and ") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+  };
+  const parts: string[] = [];
+  if (r.rang?.length) parts.push(`Ringing ${names(r.rang)}.`);
+  if (r.noPhone?.length) parts.push(`${names(r.noPhone)} ${r.noPhone.length === 1 ? "hasn't" : "haven't"} turned on notifications: call them on the phone.`);
+  return parts.join(" ") || "Rang them.";
+}
+
+/** Phone: who's in, who isn't, and a Ring button for each. */
+function PeopleSheet({ d, call, onClose }: { d: Detail; call: Call; onClose: () => void }) {
+  const missing = notHere(d, call);
+  const [busy, setBusy] = useState(0);
+  const [msg, setMsg] = useState("");
+  async function doRing(people: Attendee[], key: number) {
+    setBusy(key); setMsg(await ring(d, people)); setBusy(0);
+  }
+  const row: CSSProperties = { display: "flex", alignItems: "center", gap: 10, minHeight: 44 };
+  const dot = (id: number, name: string, dim?: boolean) => { const c = personColour(id); return <span style={{ width: 34, height: 34, flex: "none", borderRadius: "50%", background: c.bg, color: c.fg, fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", opacity: dim ? 0.55 : 1 }}>{initial(name)}</span>; };
+  return (
+    <div role="dialog" aria-label="People" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 22, background: D.card, maxHeight: "55dvh", overflowY: "auto" }}>
+      <div style={{ display: "flex", alignItems: "center" }}>
+        <h2 style={{ margin: 0, flex: 1, fontSize: 15, fontWeight: 600 }}>People</h2>
+        <button aria-label="Close" onClick={onClose} style={{ width: 36, height: 36, border: 0, borderRadius: 18, background: D.btn, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Icon name="close" size={20} /></button>
+      </div>
+      <div style={row}>{dot(d.me.id, d.me.name)}<span style={{ flex: 1 }}>You</span><span style={{ fontSize: 12, color: "#86efac" }}>In the call</span></div>
+      {call.peers.map((p) => <div key={p.peerId} style={row}>{dot(p.clockinId, p.name)}<span style={{ flex: 1 }}>{firstName(p.name)}</span><span style={{ fontSize: 12, color: notIn(p) ? "#fcd34d" : "#86efac" }}>{notIn(p) ? stateLabel(p) : "In the call"}</span></div>)}
+      {missing.length > 0 && <>
+        <div style={{ display: "flex", alignItems: "center", marginTop: 4 }}>
+          <span style={{ flex: 1, fontSize: 12, color: D.muted }}>Not here yet</span>
+          {missing.length > 1 && <button onClick={() => doRing(missing, -1)} disabled={!!busy} style={{ height: 36, padding: "0 14px", border: 0, borderRadius: 18, background: "#22c55e", color: "#052e16", fontSize: 13, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}><Icon name="ring_volume" size={17} fill />{busy === -1 ? "Ringing…" : `Ring all ${missing.length}`}</button>}
+        </div>
+        {missing.map((a) => (
+          <div key={a.id} style={row}>{dot(a.id, a.name, true)}<span style={{ flex: 1, color: "#d4d4d4" }}>{firstName(a.name)}{a.onShift ? <span style={{ fontSize: 12, color: D.muted }}> · on shift</span> : null}</span>
+            <button onClick={() => doRing([a], a.id)} disabled={!!busy} style={{ height: 36, padding: "0 14px", border: 0, borderRadius: 18, background: "#22c55e", color: "#052e16", fontSize: 13, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}><Icon name="ring_volume" size={17} fill />{busy === a.id ? "Ringing…" : "Ring"}</button>
+          </div>
+        ))}
+      </>}
+      {msg && <p role="status" style={{ margin: 0, fontSize: 12, color: "#d4d4d4", lineHeight: 1.45 }}>{msg}</p>}
+      <CopyLink d={d} />
+    </div>
+  );
+}
+
 function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speaker }) {
   const [leaving, setLeaving] = useState(false);
+  const [people, setPeople] = useState(false);
+  const missing = notHere(d, call);
+  const [ringMsg, setRingMsg] = useState("");
+  const [ringing, setRinging] = useState(false);
   const warn = useLimitWarning(d.meeting.stopsAt);
-  const elapsed = useTimer(call.startedAt);
+  const elapsed = useTimer(call.joinedAt);
   const main = useStage(call.peers);
   const rest = call.peers.filter((p) => p !== main);
   const [captions, setCaptions] = useState(true);
@@ -433,7 +596,7 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
               {call.recording && <><Icon name="radio_button_checked" size={14} fill style={{ color: L.orange }} />Recording · </>}<span style={{ fontFamily: mono }}>{clock(elapsed)}</span>
             </p>
           </div>
-          <span aria-label={`People, ${call.peers.length + 1} in the call`} style={{ height: 40, padding: "0 12px", borderRadius: 20, background: D.chip, fontSize: 14, fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name="group" size={19} />{call.peers.length + 1}</span>
+          <button aria-label={`People, ${call.peers.length + 1} in the call. Ring people`} aria-expanded={people} onClick={() => setPeople(!people)} style={{ height: 40, padding: "0 12px", border: 0, borderRadius: 20, background: people ? "#ffffff" : D.chip, color: people ? D.bg : "#ffffff", fontSize: 14, fontWeight: 500, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}><Icon name="group" size={19} />{call.peers.length + 1}</button>
         </div>
         <div style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 26, overflow: "hidden", background: "#2a1d14", outline: main?.speaking ? `3px solid ${L.orange}` : "none", outlineOffset: -3, display: "flex", alignItems: "center", justifyContent: "center" }}>
           {main ? (
@@ -443,7 +606,17 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
                 <Icon name={notIn(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{notIn(main) ? ` · ${stateLabel(main).toLowerCase()}` : ""}
               </span>
             </>
-          ) : <p style={{ margin: 0, padding: 24, textAlign: "center", color: D.muted }}>You&rsquo;re in. Waiting for others to join…</p>}
+          ) : people ? null : (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 24, textAlign: "center" }}>
+              <p style={{ margin: 0, color: D.muted }}>You&rsquo;re in. Waiting for others to join…</p>
+              {missing.length > 0 && (
+                <button onClick={async () => { setRinging(true); setRingMsg(await ring(d, missing)); setRinging(false); }} disabled={ringing} style={{ height: 48, padding: "0 22px", border: 0, borderRadius: 24, background: "#22c55e", color: "#052e16", fontSize: 15, fontWeight: 600, fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                  <Icon name="ring_volume" size={20} fill />{ringing ? "Ringing…" : missing.length === 1 ? `Ring ${firstName(missing[0].name)}` : `Ring everyone (${missing.length})`}
+                </button>
+              )}
+              {ringMsg && <p role="status" style={{ margin: 0, maxWidth: 260, fontSize: 12, color: "#d4d4d4", lineHeight: 1.45 }}>{ringMsg}</p>}
+            </div>
+          )}
           <div aria-label="You" role="img" style={{ position: "absolute", right: 12, top: 12, width: 92, height: 124, borderRadius: 18, overflow: "hidden", background: "linear-gradient(160deg, #1f4f4a, #134e4a)", boxShadow: "0 8px 20px -8px rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             {call.cam ? <Media stream={call.local} mirror /> : <span style={{ width: 44, height: 44, borderRadius: "50%", background: myCol.bg, color: myCol.fg, boxShadow: "0 0 0 2px rgba(255,255,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 600 }}>{initial(d.me.name)}</span>}
             <span style={{ ...glass, position: "absolute", left: 6, right: 6, bottom: 6, height: 22, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 3, fontSize: 11 }}>{!call.mic && <Icon name="mic_off" size={12} />}You</span>
@@ -468,6 +641,7 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
         )}
         {call.error && <p role="alert" style={{ margin: 0, fontSize: 12, color: "#fca5a5", textAlign: "center" }}>{call.error}</p>}
         {warn && <p role="status" style={{ margin: 0, fontSize: 12, color: "#fcd34d", textAlign: "center" }}>{warn}</p>}
+        {people && <PeopleSheet d={d} call={call} onClose={() => setPeople(false)} />}
         {leaving && (
           <div role="dialog" aria-label="End or leave" style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 22, background: D.card }}>
             <button onClick={() => endForEveryone(d, call)} style={{ height: 50, border: 0, borderRadius: 25, background: gradient, color: "#ffffff", fontSize: 15, fontWeight: 600, fontFamily: "inherit" }}>End for everyone and make the notes</button>
@@ -500,7 +674,7 @@ const TALK = ["#f2643a", "#ffad8c", "#ffd5c4", "#ece8e3", "#d6d1cb"];
 
 function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speaker }) {
   const limitWarn = useLimitWarning(d.meeting.stopsAt);
-  const elapsed = useTimer(call.startedAt);
+  const elapsed = useTimer(call.joinedAt);
   const main = useStage(call.peers);
   const rest = call.peers.filter((p) => p !== main);
   const [tab, setTab] = useState<"people" | "transcript" | "summary">("people");
@@ -529,8 +703,7 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
   const ctrl = (on: boolean, accent = false): CSSProperties => ({ width: 44, height: 44, borderRadius: 22, border: 0, background: accent ? L.coralBg : on ? L.ink : L.page, color: accent ? L.accent : on ? "#ffffff" : L.ink, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
 
   async function remind(a: Attendee) {
-    const res = await fetch(`/api/meet/meetings/${d.meeting.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remind", clockinId: a.id }) }).catch(() => null);
-    setNote(res?.ok ? `Reminder sent to ${firstName(a.name)}.` : "Couldn't send the reminder");
+    setNote(await ring(d, [a]));
   }
   async function endForAll() {
     if (!confirm("End the meeting for everyone?")) return;
@@ -601,8 +774,9 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
             <div role="img" aria-label={d.attendees.filter((a) => a.presence === "in").map((a) => firstName(a.name)).join(", ")} style={{ display: "flex" }}>
               {d.attendees.filter((a) => a.presence === "in").slice(0, 5).map((a, i) => { const c = personColourLight(a.id); return <span key={a.id} style={{ width: 36, height: 36, marginLeft: i ? -9 : 0, borderRadius: "50%", border: `2px solid ${L.page}`, background: c.bg, color: c.fg, fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{initial(a.name)}</span>; })}
             </div>
-            {missing.length > 0 && <span style={{ marginLeft: "auto", height: 40, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 16px", borderRadius: 20, background: L.ink, color: "#ffffff", fontSize: 14, fontWeight: 500 }}><Icon name="person_add" size={19} />{missing.length} missing</span>}
+            {missing.length > 0 && <button onClick={async () => setNote(await ring(d, missing))} style={{ marginLeft: "auto", height: 40, border: 0, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 16px", borderRadius: 20, background: L.ink, color: "#ffffff", fontSize: 14, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}><Icon name="ring_volume" size={19} />Ring {missing.length} missing</button>}
           </div>
+          <CopyLink d={d} light />
           <section aria-label="Meeting notes" style={{ flex: 1, minHeight: 0, borderRadius: 24, background: "#ffffff", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 1px 2px rgba(20,20,20,0.05)" }}>
             <div style={{ padding: "16px 16px 14px", background: "linear-gradient(120deg, #ff7a45 0%, #f2643a 50%, #e8513a 100%)", color: "#ffffff" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -633,7 +807,7 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
                       <span style={{ display: "block", fontWeight: 500 }}>{firstName(a.name)}{late && <span style={{ marginLeft: 4, padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 600 }}>{Math.round((new Date(a.joinedAt).getTime() - new Date(d.meeting.startedAt).getTime()) / 60_000)} min late</span>}</span>
                       <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: a.presence === "not_joined" ? "#b91c1c" : L.sub }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: dot }} />{label}{a.presence === "not_joined" && a.onShift ? " · on shift now" : ""}{!a.invited ? " · not invited" : ""}</span>
                     </span>
-                    {a.presence === "not_joined" && d.me.manager && <button onClick={() => remind(a)} style={{ height: 32, padding: "0 12px", border: 0, borderRadius: 16, background: a.onShift ? L.ink : L.page, color: a.onShift ? "#ffffff" : L.ink, fontSize: 12, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}>Remind</button>}
+                    {a.presence === "not_joined" && a.invited && <button onClick={() => remind(a)} style={{ height: 32, padding: "0 12px", border: 0, borderRadius: 16, background: a.onShift ? L.ink : L.page, color: a.onShift ? "#ffffff" : L.ink, fontSize: 12, fontWeight: 500, fontFamily: "inherit", cursor: "pointer" }}>Ring</button>}
                   </div>
                 );
               })}

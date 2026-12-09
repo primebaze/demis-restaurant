@@ -13,7 +13,7 @@ export function CalendarScreen({ shifts, onTask, onRota, onNotes }: { shifts: Sh
   const [day, setDay] = useState(today);
   const monday = mondayOf(day);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const meetings = useData<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${monday}&to=${addDays(monday, 6)}`).data?.meetings || [];
+  const meetings = useData<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${monday}&to=${addDays(monday, 6)}`, 15_000).data?.meetings || [];
   const tasks = (useData<{ tasks: Task[] }>("/api/meet/tasks").data?.tasks || []).filter((t) => t.status !== "done" && t.dueDate);
   const startX = useRef(0);
 

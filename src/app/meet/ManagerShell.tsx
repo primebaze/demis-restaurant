@@ -81,7 +81,7 @@ export function useBadges() {
     load();
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
-    const t = setInterval(load, 60_000);
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 15_000);
     return () => { document.removeEventListener("visibilitychange", onShow); clearInterval(t); };
   }, []);
   return b;

@@ -49,7 +49,7 @@ export default function CalendarPage() {
   const meetings = useJson<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${from}&to=${to}`);
   const tasks = useJson<{ tasks: Task[] }>("/api/meet/tasks?manage=1").data?.tasks || [];
 
-  useEffect(() => { const t = setInterval(() => { setClock((c) => c + 1); meetings.reload(); }, 60_000); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => { setClock((c) => c + 1); if (document.visibilityState === "visible") meetings.reload(); }, 15_000); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const list = (meetings.data?.meetings || []).filter((m) => m.date >= from && m.date <= to);

@@ -42,7 +42,8 @@ export const dashedBtn: CSSProperties = { flex: 1, height: 48, border: `1px dash
 export const field: CSSProperties = { boxSizing: "border-box", padding: 14, border: 0, borderRadius: 18, background: D.card, color: "#ffffff", fontSize: 15, lineHeight: 1.5, fontFamily: "inherit", resize: "none", width: "100%" };
 
 /** Load JSON for a phone screen; again when the app comes back to the front. */
-export function useData<T>(url: string | null) {
+/** Load JSON; `every` (ms) checks again that often while the app is open (for live meetings). */
+export function useData<T>(url: string | null, every = 0) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -61,8 +62,12 @@ export function useData<T>(url: string | null) {
     load();
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
-    return () => { gone = true; document.removeEventListener("visibilitychange", onShow); };
-  }, [url, tick]);
+    const t = every ? setInterval(() => { if (document.visibilityState === "visible") load(); }, every) : null;
+    // A call just ended on this phone: lists that show live meetings refresh straight away.
+    const onChange = () => { if (every) setTimeout(load, 1500); };
+    window.addEventListener("meet:changed", onChange);
+    return () => { gone = true; document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); if (t) clearInterval(t); };
+  }, [url, tick, every]);
   return { data, error, reload: () => setTick((t) => t + 1), setData };
 }
 

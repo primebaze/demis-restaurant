@@ -14,6 +14,10 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       tag: data.tag || undefined,
+      // Ringing someone into a call: buzz again even if an older ring is still showing, and stay up.
+      renotify: !!(data.ring && data.tag),
+      requireInteraction: !!data.ring,
+      vibrate: data.ring ? [400, 200, 400, 200, 400] : undefined,
       icon: "/meet/icon-192.png",
       badge: "/meet/icon-192.png",
       data: { url: data.url || "/meet" },

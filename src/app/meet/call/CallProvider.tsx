@@ -22,6 +22,24 @@ type Call = ReturnType<typeof useCall>;
 const STORE = "meet-in-call";
 const REJOIN_WITHIN_MS = 20 * 60_000;
 
+/**
+ * Tell the server about an error on this phone (a crashed screen, or something failing quietly),
+ * so "it went white" can be traced. At most 5 per page load, and never twice the same.
+ */
+const reported = new Set<string>();
+export function reportError(kind: string, e: unknown) {
+  try {
+    const err = e instanceof Error ? e : new Error(typeof e === "string" ? e : JSON.stringify(e)?.slice(0, 200) || "unknown");
+    const key = `${kind}:${err.message}`;
+    if (reported.size >= 5 || reported.has(key)) return;
+    reported.add(key);
+    const body = JSON.stringify({ kind, message: err.message, stack: err.stack || "", path: window.location.pathname });
+    if (!navigator.sendBeacon?.("/api/meet/client-error", new Blob([body], { type: "application/json" }))) {
+      fetch("/api/meet/client-error", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    }
+  } catch { /* never let reporting break anything */ }
+}
+
 /** The meeting this phone was last in, if it's recent (so a reload can rejoin by itself). */
 export function lastCall(): { id: string; title: string; at: number } | null {
   try {
@@ -148,6 +166,24 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("click", onClick);
   }, [inCall, router]);
 
+  // Errors anywhere in the app are reported (not shown), so blank screens can be traced.
+  useEffect(() => {
+    const onError = (e: ErrorEvent) => {
+      // Browser noise and other sites' scripts (extensions) aren't ours.
+      if (!e.message || /ResizeObserver|Script error/i.test(e.message)) return;
+      reportError("error", e.error || e.message);
+    };
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const r = e.reason;
+      // Aborted requests (leaving a page mid-load) are normal.
+      if (r?.name === "AbortError") return;
+      reportError("promise", r);
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => { window.removeEventListener("error", onError); window.removeEventListener("unhandledrejection", onRejection); };
+  }, []);
+
   // Closing the tab or the app still asks "leave the call?" on computers.
   useEffect(() => {
     if (!inCall) return;
@@ -197,7 +233,7 @@ function InCallBar({ call, title, onReturn, soundBlocked, unblock }: { call: Cal
       <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: "#22c55e", flex: "none" }} />
       <button onClick={onReturn} style={{ flex: 1, minWidth: 0, height: 40, border: 0, padding: 0, background: "transparent", color: "#ffffff", fontSize: 14, fontFamily: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title || "Call"}</span>
-        <span style={{ color: "#a3a3a3", fontVariantNumeric: "tabular-nums", flex: "none" }}>{call.startedAt ? clock(now - call.startedAt) : ""}</span>
+        <span style={{ color: "#a3a3a3", fontVariantNumeric: "tabular-nums", flex: "none" }}>{call.joinedAt ? clock(now - call.joinedAt) : ""}</span>
       </button>
       {soundBlocked ? (
         <button onClick={unblock} style={barBtn(false)}>Tap to hear</button>

@@ -53,10 +53,13 @@ export default function ManagerHome({ name }: { name: string }) {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 60_000);
+    // Every 10 seconds: a meeting someone else starts or ends shows here straight away.
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 10_000);
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
+    const onChange = () => setTimeout(load, 1500);
+    window.addEventListener("meet:changed", onChange);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); };
   }, [load]);
 
   const date = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" }).format(new Date());

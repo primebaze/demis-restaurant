@@ -3,10 +3,14 @@
 /**
  * The call engine for Demi's Meetings, shared by the phone and computer screens.
  *
- * - Every device connects straight to every other one (a mesh, fine for up to 5
- *   devices). Connection details are passed through /api/meet/meetings/[id]/signal,
- *   checked every second. "Perfect negotiation" keeps two devices from talking over
- *   each other when they both start at once.
+ * - With the call server set up (Cloudflare Realtime SFU, see sfu.ts), each device sends its
+ *   microphone and camera to Cloudflare once and receives everyone else's from there, so big
+ *   calls and weak phones cope. Who's in, and the names of their tracks, are passed through
+ *   /api/meet/meetings/[id]/signal (checked every second); each device also says "still here"
+ *   every 15 seconds.
+ * - Without it (or if Cloudflare can't be reached, or with a phone still on an older version of
+ *   the app) devices connect straight to each other (a mesh, fine for up to 5). "Perfect
+ *   negotiation" keeps two devices from talking over each other when they both start at once.
  * - The server keeps attendance: a ping every 30 seconds while someone is in.
  * - Each device records its OWN microphone in 30-second pieces and uploads them as it
  *   goes, so a dropped phone loses seconds of one voice, never the meeting.
@@ -17,6 +21,7 @@
  *   half of a link (one phone thinks it's connected, the other doesn't) is noticed and replaced.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SfuLink, type SfuInfo } from "./sfu";
 
 export type PeerView = {
   peerId: string;
@@ -63,6 +68,35 @@ type Peer = PeerView & {
   mendedAt: number;
 };
 
+/** Someone reached through the call server: no connection of our own, just their tracks. */
+type SfuPeer = PeerView & {
+  /** Their session and track names on the call server, as they last told us. */
+  remote: SfuInfo;
+  /** What we're receiving from them ("session/track") and on which of our mids. */
+  pulled: { audio?: string; video?: string };
+  mids: { audio?: string; video?: string };
+  tracks: { audio?: MediaStreamTrack; video?: MediaStreamTrack };
+  level: (() => number) | null;
+  everIn: boolean;
+  since: number;
+  /** Last message from them (they say "still here" every 15 seconds). */
+  lastSeen: number;
+  warned: boolean;
+  retryAt: number;
+  syncing: boolean;
+  /** Our own connection is being rebuilt: no "is back" notices for everyone. */
+  quiet: boolean;
+};
+
+/** Call server: the tracks someone is sending now ("session/track"), and whether we receive them all. */
+const wantOf = (p: SfuPeer) => ({ audio: p.remote.a ? `${p.remote.s}/${p.remote.a}` : "", video: p.remote.v ? `${p.remote.s}/${p.remote.v}` : "" });
+const needsSync = (p: SfuPeer) => { const w = wantOf(p); return (p.pulled.audio || "") !== w.audio || (p.pulled.video || "") !== w.video; };
+/** A new stream each time their tracks change, so the players notice. */
+const restream = (p: SfuPeer) => {
+  const t = [p.tracks.audio, p.tracks.video].filter(Boolean) as MediaStreamTrack[];
+  p.stream = t.length ? new MediaStream(t) : null;
+};
+
 type Status = "idle" | "joining" | "in" | "ended" | "error";
 type Signal = { id: string; from: string; to: string; kind: string; data: Record<string, unknown> };
 
@@ -77,6 +111,12 @@ const HELLO_AGAIN_MS = 8_000; // alone in the call: say hello again this often, 
 const RESTART_AFTER_MS = 6_000; // a dropped link: try a quick restart after this
 const REBUILD_AFTER_MS = 18_000; // still dropped: throw the link away and build a new one, this often
 const AWAY_DROP_AFTER_MS = 15 * 60_000; // in the background this long: take them off the screen
+const HEARTBEAT_MS = 15_000; // call server: "still here" this often
+const SILENT_AFTER_MS = 45_000; // call server: nothing from them this long: show them as reconnecting
+const GONE_AFTER_MS = 105_000; // call server: nothing from them this long: take them off the screen
+const SFU_DOWN_REBUILD_MS = 5_000; // our call server connection dropped this long: start a new one
+const BACKGROUND_REBUILD_MS = 20_000; // away this long: the call server has dropped our tracks, so start again
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Development only: a short log of what the call engine did, for tests (window.__meetLog). */
 const dlog = (...a: unknown[]) => {
@@ -132,6 +172,9 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
   const [cam, setCam] = useState(false);
   const [speakingSelf, setSpeakingSelf] = useState(false);
   const [startedAt, setStartedAt] = useState<number>(0);
+  // When this phone joined: the call timer counts from here (startedAt is the meeting's start,
+  // which recordings and captions are timed against).
+  const [joinedAt, setJoinedAt] = useState<number>(0);
   const [recording, setRecording] = useState(false);
   const [pending, setPending] = useState(0);
   // A short on-screen notice: "Mercy joined", "Mercy left"…
@@ -153,18 +196,28 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
   const wake = useRef<{ release: () => Promise<void> } | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const seq = useRef(0);
-  const uploads = useRef<{ blob: Blob; seq: number; startMs: number; mime: string; tries: number }[]>([]);
+  const uploads = useRef<{ blob: Blob; seq: number; startMs: number; mime: string; tries: number; failedSince?: number }[]>([]);
   const micOn = useRef(true);
   const camOn = useRef(false);
+  // The call server: our connection, the people reached through it, and what we last told them.
+  const sfu = useRef<SfuLink | null>(null);
+  const sfuMode = useRef(false);
+  const sfuInfo = useRef<SfuInfo | null>(null);
+  const sfuPeers = useRef(new Map<string, SfuPeer>());
+  const sfuRestarting = useRef(false);
+  const sfuDownSince = useRef(0);
 
   const base = `/api/meet/meetings/${meetingId}`;
-  const publish = useCallback(() => setPeers(Array.from(peersRef.current.values()).map(({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }) => ({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }))), []);
+  const publish = useCallback(() => setPeers([...Array.from(peersRef.current.values()), ...Array.from(sfuPeers.current.values())].map(({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }) => ({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }))), []);
 
   const send = useCallback((to: string, kind: string, data: object = {}) =>
     post(`${base}/signal`, { from: myPeer.current, to, kind, data }).catch(() => {}), [base]);
 
   const away = useRef(false);
-  const hello = useCallback(() => ({ name: me.name, clockinId: me.id, mic: micOn.current, cam: camOn.current, away: away.current }), [me.name, me.id]);
+  const hello = useCallback(() => ({
+    name: me.name, clockinId: me.id, mic: micOn.current, cam: camOn.current, away: away.current,
+    ...(sfuMode.current && sfuInfo.current ? { sfu: sfuInfo.current } : {}),
+  }), [me.name, me.id]);
 
   /** Tell the server what this phone saw when a connection couldn't be made (once per person). */
   const report = useCallback((p: Peer, state: string) => {
@@ -303,10 +356,128 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     }
   }, [dropPeer]);
 
+  /* ─── People reached through the call server ─── */
+
+  const markIn = useCallback((p: SfuPeer) => {
+    if (p.state === "in") return;
+    if (!p.quiet) {
+      if (!p.everIn) say(`${firstOf(p.name)} joined`);
+      else if (p.state === "reconnecting" || p.state === "failed") say(`${firstOf(p.name)} is back`);
+    }
+    p.everIn = true; p.state = "in"; p.quiet = false; p.warned = false;
+  }, [say]);
+
+  const onSfuTrack = useCallback((key: string, kind: "audio" | "video", track: MediaStreamTrack) => {
+    const p = sfuPeers.current.get(key);
+    if (!p) return;
+    p.tracks[kind] = track;
+    restream(p);
+    if (kind === "audio") p.level = levelOf(ctxRef.current, new MediaStream([track]));
+    markIn(p);
+    publish();
+  }, [markIn, publish]);
+
+  /** Receive what they're sending now, and stop receiving what they've stopped. */
+  const syncSfuPeer = useCallback(async (p: SfuPeer) => {
+    const link = sfu.current;
+    if (!link || p.syncing || !needsSync(p)) return;
+    p.syncing = true;
+    try {
+      const want = wantOf(p);
+      const drop: string[] = [];
+      for (const kind of ["audio", "video"] as const) {
+        if ((p.pulled[kind] || "") === want[kind]) continue;
+        if (p.mids[kind]) drop.push(p.mids[kind] as string);
+        delete p.mids[kind]; delete p.pulled[kind]; delete p.tracks[kind];
+      }
+      if (drop.length) { restream(p); publish(); await link.unpull(drop); }
+      const items = (["audio", "video"] as const)
+        .filter((k) => want[k] && p.pulled[k] !== want[k])
+        .map((k) => ({ key: p.peerId, kind: k, session: p.remote.s, name: k === "audio" ? p.remote.a : p.remote.v }));
+      if (items.length) {
+        const r = await link.pull(items);
+        if (sfu.current !== link) return; // rebuilt meanwhile: the new connection pulls again
+        for (const i of items) {
+          const mid = r.mids.get(`${i.key}/${i.kind}`);
+          if (mid) { p.mids[i.kind] = mid; p.pulled[i.kind] = `${i.session}/${i.name}`; }
+        }
+        // Gone while we were asking: stop receiving them.
+        if (sfuPeers.current.get(p.peerId) !== p) { link.unpull(Object.values(p.mids) as string[]).catch(() => {}); return; }
+        p.retryAt = r.failed.length ? Date.now() + 2000 : 0;
+        dlog("sfu pulled", p.peerId, items.map((i) => i.kind).join("+"), r.failed.length ? `failed ${r.failed.length}` : "ok");
+      } else p.retryAt = 0;
+      // Sending nothing (listening only, camera off): nothing to wait for.
+      if (!want.audio && !want.video) markIn(p);
+    } catch (e) {
+      p.retryAt = Date.now() + 3000;
+      dlog("sfu sync failed", p.peerId, e instanceof Error ? e.message : String(e));
+    } finally {
+      p.syncing = false;
+      publish();
+    }
+  }, [publish, markIn]);
+
+  const dropSfuPeer = useCallback((peerId: string) => {
+    const p = sfuPeers.current.get(peerId);
+    if (!p) return;
+    sfuPeers.current.delete(peerId);
+    const mids = Object.values(p.mids).filter(Boolean) as string[];
+    if (mids.length) sfu.current?.unpull(mids).catch(() => {});
+    publish();
+  }, [publish]);
+
+  /** A message from someone on the call server: who they are, what they send, are they away. */
+  const sfuHear = useCallback((from: string, d: Record<string, unknown>): SfuPeer | null => {
+    const info = d.sfu as Partial<SfuInfo> | undefined;
+    const now = Date.now();
+    let p = sfuPeers.current.get(from);
+    if (!p) {
+      if (!info || typeof info.s !== "string" || !info.s) return null;
+      p = {
+        peerId: from, clockinId: Number(d.clockinId) || Number(from.split("-")[0]) || 0, name: String(d.name || "Someone"),
+        stream: null, mic: d.mic !== false, cam: !!d.cam, speaking: false, away: !!d.away, state: "connecting",
+        remote: { s: "", a: "", v: "" }, pulled: {}, mids: {}, tracks: {}, level: null,
+        everIn: false, since: now, lastSeen: now, warned: false, retryAt: 0, syncing: false, quiet: false,
+      };
+      sfuPeers.current.set(from, p);
+    }
+    p.lastSeen = now;
+    if (d.name) p.name = String(d.name);
+    if (d.mic !== undefined) p.mic = d.mic !== false;
+    if (d.cam !== undefined) p.cam = !!d.cam;
+    const wasAway = p.away;
+    if (d.away !== undefined) p.away = !!d.away;
+    if (p.away && !wasAway) say(`${firstOf(p.name)} stepped away from the app`);
+    if (info && typeof info.s === "string" && info.s) {
+      // A new session: they reconnected; their old tracks are gone.
+      if (p.remote.s && info.s !== p.remote.s && p.everIn && p.state === "in") { p.state = "reconnecting"; p.since = now; }
+      p.remote = { s: info.s, a: String(info.a || ""), v: String(info.v || "") };
+    }
+    if (needsSync(p)) syncSfuPeer(p);
+    else if (p.state !== "in" && (p.tracks.audio || p.tracks.video || (!p.remote.a && !p.remote.v))) markIn(p);
+    publish();
+    return p;
+  }, [say, syncSfuPeer, markIn, publish]);
+
   const leaveRef = useRef<() => Promise<void>>(async () => {});
   const onSignal = useCallback(async (s: Signal) => {
     const d = s.data || {};
     dlog("recv", s.kind, s.from, typeof d.session === "string" ? d.session : "", (d.sdp as { type?: string } | undefined)?.type || "");
+    if (s.kind === "hello" && sfuMode.current && d.sfu) {
+      // Back under a fresh identity, or reloaded: forget the old copy (keeping their place).
+      const was = typeof d.was === "string" && d.was !== s.from ? d.was : "";
+      const cid = Number(d.clockinId) || Number(s.from.split("-")[0]);
+      let back = false;
+      for (const o of Array.from(sfuPeers.current.values())) {
+        if (o.peerId !== s.from && (o.peerId === was || (o.clockinId === cid && (o.away || o.state !== "in")))) { back ||= o.everIn; dropSfuPeer(o.peerId); }
+      }
+      const fresh = !sfuPeers.current.has(s.from);
+      const p = sfuHear(s.from, d);
+      if (p && fresh && back && p.state !== "in") { p.everIn = true; p.state = "reconnecting"; p.since = Date.now(); }
+      // Tell them about us too (they may have just joined).
+      if (!d.reply) send(s.from, "hello", { ...hello(), reply: true });
+      return;
+    }
     if (s.kind === "hello") {
       // Back from the background under a fresh call identity: drop the old one quietly.
       const was = typeof d.was === "string" && d.was !== s.from ? d.was : "";
@@ -329,12 +500,20 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       else { known.away = !!d.away; publish(); }
       return;
     }
+    if (s.kind === "bye" && sfuPeers.current.has(s.from)) {
+      say(`${firstOf(sfuPeers.current.get(s.from)!.name)} left`);
+      return dropSfuPeer(s.from);
+    }
     if (s.kind === "bye") {
       const gone = peersRef.current.get(s.from);
       if (gone) say(`${firstOf(gone.name)} left`);
       return dropPeer(s.from);
     }
     if (s.kind === "ended") { leaveRef.current(); return; } // a manager ended it for everyone
+    if (s.kind === "state" && sfuMode.current && (sfuPeers.current.has(s.from) || d.sfu)) {
+      sfuHear(s.from, d);
+      return;
+    }
     if (s.kind === "state") {
       const p = peersRef.current.get(s.from);
       if (p) {
@@ -386,38 +565,54 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
         try { await p.pc.addIceCandidate(c); } catch { /* from an offer we ignored; harmless */ }
       }
     }
-  }, [makePeer, dropPeer, rebuildPeer, dropStaleCopies, send, hello, publish, say]);
+  }, [makePeer, dropPeer, rebuildPeer, dropStaleCopies, send, hello, publish, say, sfuHear, dropSfuPeer]);
 
   /* ─── Recording: 30-second pieces of this device's own microphone ─── */
 
   // One upload run at a time: two at once uploaded the same piece twice (doubled words in the notes).
   const flushing = useRef<Promise<void> | null>(null);
+  const lastUploadError = useRef("");
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushUploadsRef = useRef<() => Promise<void>>(async () => {});
   const flushUploads = useCallback((): Promise<void> => {
     if (flushing.current) return flushing.current;
     flushing.current = (async () => {
-    while (uploads.current.length) {
+    // Each piece in the queue gets one go per run; one that fails goes to the back, so a single
+    // bad piece never holds up the rest (the notes put pieces in order by their start time).
+    for (let n = uploads.current.length; n > 0 && uploads.current.length; n--) {
       const job = uploads.current[0];
       try {
         const ext = job.mime.includes("mp4") ? "mp4" : job.mime.includes("ogg") ? "ogg" : "webm";
         const up = await post(`${base}/piece`, { action: "url", ext });
-        const put = await fetch(up.url, { method: "PUT", headers: { "Content-Type": job.mime.split(";")[0], "x-upsert": "false" }, body: job.blob });
-        if (!put.ok) throw new Error("upload");
+        // Sent as plain bytes: iPhones sometimes fail a recorded Blob body with "Load failed".
+        const bytes = await job.blob.arrayBuffer();
+        const put = await fetch(up.url, { method: "PUT", headers: { "Content-Type": job.mime.split(";")[0], "x-upsert": "false" }, body: bytes });
+        if (!put.ok) throw new Error(`upload ${put.status}`);
         const saved = await post(`${base}/piece`, { action: "done", path: up.path, seq: job.seq, startMs: job.startMs, mime: job.mime, room: !!opts.room });
         uploads.current.shift();
         // Live captions: transcribe it in the background; nothing here waits for that.
-        if (saved?.id) post(`${base}/piece`, { action: "transcribe", id: saved.id }).catch(() => {});
-        setSaveError("");
+        if (saved?.id && !saved.again) post(`${base}/piece`, { action: "transcribe", id: saved.id }).catch(() => {});
       } catch (e) {
-        setSaveError(`Your voice isn't being saved for the notes (${e instanceof Error ? e.message : "unknown problem"}). It keeps trying.`);
         job.tries++;
-        if (job.tries > 6) uploads.current.shift(); // give up on this piece after a few minutes of trying
-        break;
+        job.failedSince ||= Date.now();
+        uploads.current.shift();
+        // Kept for 20 minutes of trying (a phone can lose signal for a while), then let go.
+        if (Date.now() - job.failedSince < 20 * 60_000) uploads.current.push(job);
+        lastUploadError.current = e instanceof Error ? e.message : "unknown problem";
       }
     }
+    const stuck = uploads.current.find((j) => j.failedSince && Date.now() - j.failedSince > 45_000);
+    // Only worth a line on screen once it's been failing for a while; short blips fix themselves.
+    setSaveError(stuck ? `Your voice isn't being saved for the notes right now (${lastUploadError.current}). It keeps trying.` : "");
     setPending(uploads.current.length);
+    // Something failed: try again soon rather than waiting for the next piece.
+    if (uploads.current.some((j) => j.failedSince)) {
+      if (!retryTimer.current) retryTimer.current = setTimeout(() => { retryTimer.current = null; flushUploadsRef.current(); }, 5000);
+    }
     })().finally(() => { flushing.current = null; });
     return flushing.current;
   }, [base, opts.room]);
+  flushUploadsRef.current = flushUploads;
 
   const startPiece = useCallback((callStart: number) => {
     const track = audioTrack.current;
@@ -448,6 +643,63 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     setTimeout(() => rec.state === "recording" && rec.stop(), PIECE_MS);
   }, [opts.record, flushUploads]);
 
+  /* ─── Our connection to the call server ─── */
+
+  const startSfu = useCallback(async () => {
+    const link = new SfuLink((body) => post(`${base}/sfu`, body), iceServers.current, onSfuTrack);
+    try {
+      await link.start(audioTrack.current, camOn.current ? videoTrack.current : null);
+    } catch (e) {
+      link.close();
+      throw e;
+    }
+    link.pc.addEventListener("connectionstatechange", () => {
+      if (sfu.current !== link) return;
+      const st = link.pc.connectionState;
+      dlog("sfu conn", st);
+      if (st === "connected") sfuDownSince.current = 0;
+      else if (!sfuDownSince.current) sfuDownSince.current = Date.now();
+    });
+    sfu.current = link;
+    sfuInfo.current = link.info();
+    sfuDownSince.current = 0;
+    if (process.env.NODE_ENV !== "production") Object.assign(window, { __meetSfu: link, __meetSfuPeers: sfuPeers.current });
+  }, [base, onSfuTrack]);
+
+  /**
+   * Start our call server connection again from scratch (it dropped, or the phone was away long
+   * enough for Cloudflare to drop our tracks), then receive everyone again and tell them.
+   */
+  const restartSfu = useCallback(async (why: string) => {
+    if (sfuRestarting.current || !alive.current || !sfuMode.current) return;
+    sfuRestarting.current = true;
+    dlog("sfu restart", why);
+    const old = sfu.current;
+    sfu.current = null;
+    old?.close();
+    const now = Date.now();
+    for (const p of Array.from(sfuPeers.current.values())) {
+      p.pulled = {}; p.mids = {}; p.tracks = {}; p.syncing = false; p.retryAt = 0;
+      restream(p);
+      if (p.everIn) { if (p.state === "in") p.since = now; p.state = "reconnecting"; p.quiet = true; }
+    }
+    publish();
+    try {
+      for (let i = 0; alive.current; i++) {
+        try { await startSfu(); break; } catch (e) {
+          dlog("sfu restart failed", e instanceof Error ? e.message : String(e));
+          if (i === 1) say("Your connection dropped. Reconnecting…");
+          await sleep(Math.min(2000 * (i + 1), 10_000));
+        }
+      }
+      if (!alive.current) return;
+      send("", "hello", hello()); // everyone receives our new tracks, and replies
+      for (const p of Array.from(sfuPeers.current.values())) syncSfuPeer(p);
+    } finally {
+      sfuRestarting.current = false;
+    }
+  }, [startSfu, publish, say, send, hello, syncSfuPeer]);
+
   /* ─── Keep the screen awake and the microphone alive ─── */
 
   const keepAwake = useCallback(async () => {
@@ -471,9 +723,16 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
         if (p.audioSender) await p.audioSender.replaceTrack(t).catch(() => {});
         else p.audioSender = p.pc.addTrack(t, localStream.current);
       }
+      const link = sfu.current;
+      if (link) {
+        const before = link.audioName;
+        await link.push("audio", t).catch(() => {});
+        // A first microphone (they were listening only): tell everyone to receive it.
+        if (sfu.current === link && link.audioName !== before) { sfuInfo.current = link.info(); send("", "state", hello()); }
+      }
       setLocal(new MediaStream(localStream.current.getTracks()));
     } catch { /* microphone refused */ }
-  }, []);
+  }, [send, hello]);
 
   /* ─── Join, the loops, and leaving ─── */
 
@@ -509,10 +768,22 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       const ice = await fetch("/api/meet/ice", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ iceServers: [] }));
       iceServers.current = ice.iceServers || [];
       relayRef.current = !!ice.relay;
+      // The call server, if it's set up and answers; otherwise phones connect to each other.
+      sfuMode.current = false;
+      if (ice.sfu) {
+        try {
+          await startSfu();
+          sfuMode.current = true;
+        } catch (e) {
+          dlog("sfu unavailable", e instanceof Error ? e.message : String(e));
+          post(base, { action: "netlog", peer: "callserver", state: "sfu-unavailable", local: e instanceof Error ? e.message : "", remote: "", relay: relayRef.current }).catch(() => {});
+        }
+      }
       const first = await fetch(`${base}/signal?peer=${myPeer.current}&after=-1`, { cache: "no-store" }).then((r) => r.json());
       last.current = first.last || "0";
       alive.current = true;
       await send("", "hello", hello());
+      setJoinedAt(Date.now());
       setStatus("in");
       keepAwake();
       startPiece(callStart);
@@ -521,7 +792,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       setStatus("error");
       setError(e instanceof Error && e.name === "NotAllowedError" ? "Allow the microphone to join. Check your browser's settings for this site." : e instanceof Error ? e.message : "Couldn't join");
     }
-  }, [base, send, hello, keepAwake, startPiece, me.id]);
+  }, [base, send, hello, keepAwake, startPiece, me.id, startSfu]);
 
   // Check for messages every second, ping attendance every 30 seconds, measure who's talking.
   useEffect(() => {
@@ -587,13 +858,40 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
           dropPeer(p.peerId);
         }
       }
+      // People reached through the call server.
+      for (const p of Array.from(sfuPeers.current.values())) {
+        const talking = p.level ? p.level() > 0.04 && p.mic : false;
+        if (talking !== p.speaking) { p.speaking = talking; changed = true; }
+        if (sfu.current && !p.syncing && needsSync(p) && now >= p.retryAt) syncSfuPeer(p);
+        if (!p.everIn && !p.warned && now - p.since > CONNECT_GIVE_UP_MS) {
+          p.warned = true;
+          say(`Can't reach ${firstOf(p.name)}. Their signal may be weak; trying again…`);
+          if (p.state !== "failed") { p.state = "failed"; changed = true; }
+        }
+        const quietFor = now - p.lastSeen;
+        if (!p.away && p.state === "in" && quietFor > SILENT_AFTER_MS) {
+          p.state = "reconnecting"; p.since = now; changed = true;
+          say(`${firstOf(p.name)}'s connection dropped. Reconnecting…`);
+        }
+        if (quietFor > (p.away ? AWAY_DROP_AFTER_MS : GONE_AFTER_MS)) {
+          if (p.everIn) say(`${firstOf(p.name)}'s connection dropped`);
+          dropSfuPeer(p.peerId);
+        }
+      }
+      // Our own call server connection dropped for a while (or a restart is owed): start a new one.
+      if (sfuMode.current && !sfuRestarting.current) {
+        if (!sfu.current) restartSfu("none");
+        else if (sfu.current.pc.connectionState === "failed" || (sfuDownSince.current && now - sfuDownSince.current > SFU_DOWN_REBUILD_MS)) restartSfu(sfu.current.pc.connectionState);
+      }
       if (changed) publish();
     }, 250);
+    // Call server: "still here" every 15 seconds (there's no connection between phones to tell).
+    const heartbeat = setInterval(() => { if (alive.current && sfuMode.current) send("", "state", hello()); }, HEARTBEAT_MS);
     // Alone in the call: say hello again now and then. Someone already in whose phone missed
     // our first hello (signal blip, screen off) still finds us, and we find them.
     let lastHello = Date.now();
     const helloAgain = setInterval(() => {
-      if (!alive.current || peersRef.current.size > 0 || Date.now() - lastHello < HELLO_AGAIN_MS) return;
+      if (!alive.current || peersRef.current.size > 0 || sfuPeers.current.size > 0 || Date.now() - lastHello < HELLO_AGAIN_MS) return;
       lastHello = Date.now();
       send("", "hello", hello());
     }, 2000);
@@ -610,12 +908,15 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       }
       away.current = false;
       keepAwake();
+      const awayFor = hiddenAt ? Date.now() - hiddenAt : 0;
       replaceAudio().then(() => {
         // The recorder stopped with the microphone: start it again.
         if (recorder.current?.state !== "recording") startPiece(startedAtRef.current);
+        // Away long enough for the call server to drop our tracks, or our link broke: start again.
+        if (sfuMode.current && (!sfu.current || sfu.current.pc.connectionState !== "connected" || awayFor > BACKGROUND_REBUILD_MS)) restartSfu("back");
       });
       ctxRef.current?.resume().catch(() => {});
-      const longGone = hiddenAt && Date.now() - hiddenAt > 4_000;
+      const longGone = awayFor > 4_000;
       const all = Array.from(peersRef.current.values());
       lastHello = Date.now();
       if (all.some((p) => p.pc.connectionState !== "connected")) {
@@ -635,18 +936,24 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       post(base, { action: "here" }).catch(() => {});
     };
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(helloAgain); document.removeEventListener("visibilitychange", onShow); };
-  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, rebuildPeer, send, hello, audioCheck, startPiece, me.id]);
+    return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(heartbeat); clearInterval(helloAgain); document.removeEventListener("visibilitychange", onShow); };
+  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, rebuildPeer, send, hello, audioCheck, startPiece, me.id, syncSfuPeer, dropSfuPeer, restartSfu]);
 
   const stopAll = useCallback(() => {
     alive.current = false;
     if (recorder.current && recorder.current.state === "recording") recorder.current.stop();
     for (const id of Array.from(peersRef.current.keys())) dropPeer(id);
+    sfu.current?.close();
+    sfu.current = null;
+    sfuMode.current = false;
+    sfuInfo.current = null;
+    sfuPeers.current.clear();
+    publish();
     localStream.current.getTracks().forEach((t) => t.stop());
     wake.current?.release().catch(() => {});
     ctxRef.current?.close().catch(() => {});
     setRecording(false);
-  }, [dropPeer]);
+  }, [dropPeer, publish]);
 
   // Leaving is instant on screen: the call stops and shows as ended straight away; telling the
   // server and the others, and uploading the last bit of audio, carry on in the background.
@@ -657,10 +964,14 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     alive.current = false;
     stopAll();
     setStatus("ended");
+    // Screens showing "Ongoing meeting" check again now, not at their next 10-second check.
+    window.dispatchEvent(new Event("meet:changed"));
     leaving.current = (async () => {
       await Promise.all([send("", "bye"), post(base, { action: "leave" }).catch(() => {})]);
       await new Promise((r) => setTimeout(r, 300)); // the recorder hands over its last piece
-      for (let i = 0; i < 12 && uploads.current.length; i++) { await flushUploads(); if (uploads.current.length) await new Promise((r) => setTimeout(r, 500)); }
+      // Keep trying for up to 2 minutes (a bad signal at the end mustn't lose the last minutes).
+      const until = Date.now() + 120_000;
+      while (uploads.current.length && Date.now() < until) { await flushUploads(); if (uploads.current.length) await new Promise((r) => setTimeout(r, 3000)); }
     })();
     return leaving.current;
   }, [base, send, stopAll, flushUploads]);
@@ -721,6 +1032,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       if (videoTrack.current) localStream.current.removeTrack(videoTrack.current);
       videoTrack.current = null;
       for (const p of Array.from(peersRef.current.values())) await p.videoSender.replaceTrack(null).catch(() => {});
+      await sfu.current?.stopVideo().catch(() => {});
     } else {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } } });
@@ -728,14 +1040,16 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
         localStream.current.addTrack(videoTrack.current);
         camOn.current = true;
         for (const p of Array.from(peersRef.current.values())) await p.videoSender.replaceTrack(videoTrack.current).catch(() => {});
+        if (sfu.current) await sfu.current.push("video", videoTrack.current).catch(() => {});
       } catch {
         setError("The camera couldn't be turned on. Check your browser's settings for this site.");
       }
     }
     setCam(camOn.current);
     setLocal(new MediaStream(localStream.current.getTracks()));
+    if (sfu.current) sfuInfo.current = sfu.current.info();
     send("", "state", hello());
   }, [send, hello]);
 
-  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, recording, pending, notice, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
+  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, joinedAt, recording, pending, notice, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
 }
