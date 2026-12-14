@@ -52,6 +52,7 @@ export default function RotaPage() {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [edit, setEdit] = useState<Edit | null>(null);
+  const [importing, setImporting] = useState(false);
   const openEdit = (e: Edit) => { setNote(""); setEdit(e); };
 
   const load = useCallback(async (w?: string) => {
@@ -306,6 +307,9 @@ export default function RotaPage() {
                       </div>
                     )}
           </div>
+          <button disabled={!data || !!busy} onClick={() => { setNote(""); setImporting(true); }} style={btnWhite}>
+            <Icon name="description" size={19} />Add from timetable
+          </button>
           <button disabled={!data || !!busy} onClick={() => data && confirm(`Copy last week's shifts into ${data.weekLabel}? People already working a day keep what they have.`) && act({ action: "copy_last_week", week: data.week }, "copy", "Copied {n} shifts from last week.")} style={btnWhite}>
             <Icon name="content_copy" size={19} />{busy === "copy" ? "Copying…" : "Copy last week"}
           </button>
@@ -492,6 +496,13 @@ export default function RotaPage() {
           error={note}
         />
       )}
+      {importing && data && (
+        <ImportTimetable
+          week={data}
+          onClose={() => setImporting(false)}
+          onDone={async (msg) => { setImporting(false); setNote(msg); await load(data.week); }}
+        />
+      )}
     </div>
   );
 }
@@ -579,3 +590,139 @@ function TimeChips({ times, value, label, onPick }: { times: string[]; value: st
     </div>
   );
 }
+
+/* ─── Add from timetable: read a PDF or photo of the week's timetable, check it, then add the shifts ─── */
+
+type ReadShift = { day: number; nameOnSheet: string; staffId: number; start: string; end: string; endOnSheet: boolean; branch: Branch; unsure: string };
+type Row = ReadShift & { keep: boolean; clash: boolean };
+
+/** A photo is made smaller before sending (a phone photo is several MB; 2000px is plenty to read). */
+async function fileToSend(f: File): Promise<{ mime: string; file: string }> {
+  const b64 = (buf: ArrayBuffer) => { let out = ""; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(out); };
+  if (f.type === "application/pdf") return { mime: f.type, file: b64(await f.arrayBuffer()) };
+  const img = await createImageBitmap(f);
+  const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("photo"))), "image/jpeg", 0.85));
+  return { mime: "image/jpeg", file: b64(await blob.arrayBuffer()) };
+}
+
+function ImportTimetable({ week, onClose, onDone }: { week: Week; onClose: () => void; onDone: (msg: string) => void }) {
+  const [step, setStep] = useState<"pick" | "reading" | "review" | "saving">("pick");
+  const [error, setError] = useState("");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [people, setPeople] = useState<{ id: number; name: string }[]>([]);
+  const [progress, setProgress] = useState(0);
+  const set = (i: number, patch: Partial<Row>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  async function read(f: File | undefined) {
+    if (!f) return;
+    if (!/^(application\/pdf|image\/)/.test(f.type)) return setError("Pick a PDF or a photo of the timetable.");
+    setError(""); setStep("reading");
+    try {
+      const body = { ...(await fileToSend(f)), week: week.week };
+      const res = await fetch("/api/meet/rota/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Couldn't read that timetable");
+      const has = new Set(week.shifts.map((s) => `${s.staffId}/${s.date}`));
+      setPeople(d.people || []);
+      setRows((d.shifts as ReadShift[]).map((x) => {
+        const clash = !!x.staffId && has.has(`${x.staffId}/${week.days[x.day]}`);
+        return { ...x, end: x.end || "00:00", clash, keep: !!x.staffId && !!x.start && !clash };
+      }).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start)));
+      setStep("review");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read that timetable"); setStep("pick");
+    }
+  }
+
+  const ready = rows.filter((r) => r.keep && r.staffId && r.start && r.end && r.start !== r.end);
+  async function add() {
+    setStep("saving"); setProgress(0);
+    let ok = 0; const failed: string[] = [];
+    for (const r of ready) {
+      const res = await fetch("/api/meet/rota", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", branch: r.branch, staffId: r.staffId, date: week.days[r.day], start: r.start, end: r.end }) }).catch(() => null);
+      if (res?.ok) ok++; else failed.push(`${r.nameOnSheet} ${dayHead(week.days[r.day])}`);
+      setProgress((p) => p + 1);
+    }
+    onDone(`Added ${ok} shift${ok === 1 ? "" : "s"} from the timetable.${failed.length ? ` Couldn't add: ${failed.join(", ")}.` : ""} Check the rota, then publish it to staff.`);
+  }
+
+  const input: CSSProperties = { height: 36, boxSizing: "border-box", padding: "0 8px", border: 0, borderRadius: 10, background: C.page, fontSize: 14, fontFamily: "inherit", color: C.ink };
+  const unmatched = rows.filter((r) => !r.staffId).length;
+  const clashes = rows.filter((r) => r.clash).length;
+  const unsure = rows.filter((r) => r.unsure).length;
+  return (
+    <div data-overlay role="presentation" onClick={step === "saving" || step === "reading" ? undefined : onClose} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(40,32,26,0.42)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div role="dialog" aria-labelledby="imp-title" onClick={(ev) => ev.stopPropagation()} style={{ width: "100%", maxWidth: step === "review" || step === "saving" ? 860 : 460, maxHeight: "calc(100dvh - 32px)", boxSizing: "border-box", background: "#ffffff", borderRadius: 28, boxShadow: "0 30px 70px -20px rgba(20,20,20,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ flex: 1 }}>
+            <h2 id="imp-title" style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: "-0.02em" }}>Add from timetable</h2>
+            <p style={{ margin: "2px 0 0", fontSize: 13, color: C.sub }}>For the week of {dayLong(week.days[0])}. Nothing is saved until you tap Add.</p>
+          </div>
+          {step !== "saving" && <button onClick={onClose} aria-label="Close" style={{ width: 40, height: 40, border: 0, borderRadius: 20, background: C.page, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Icon name="close" size={20} /></button>}
+        </div>
+
+        {(step === "pick" || step === "reading") && (
+          <>
+            <label style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, padding: "28px 16px", borderRadius: 20, border: `2px dashed ${C.dash}`, color: C.body, textAlign: "center", cursor: step === "reading" ? "wait" : "pointer" }}>
+              <Icon name="description" size={30} />
+              <span style={{ fontSize: 15, fontWeight: 500 }}>{step === "reading" ? "Reading the timetable… (about 30 seconds)" : "Choose the PDF or a photo of it"}</span>
+              <span style={{ fontSize: 12, color: C.sub }}>Yellow rows go to Streatham, all other rows to Cricklewood.</span>
+              <input type="file" accept="application/pdf,image/*" disabled={step === "reading"} onChange={(e) => read(e.target.files?.[0])} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }} />
+            </label>
+            {error && <p role="status" style={{ margin: 0, fontSize: 13, color: "#b91c1c" }}>{error}</p>}
+          </>
+        )}
+
+        {(step === "review" || step === "saving") && (
+          <>
+            <p style={{ margin: 0, fontSize: 13, color: C.body, lineHeight: 1.5 }}>
+              Found {rows.length} shifts. {unmatched > 0 && <strong style={{ color: "#b91c1c" }}>{unmatched} name{unmatched === 1 ? "" : "s"} not on the staff list: pick the person or untick. </strong>}
+              {clashes > 0 && <span>{clashes} already have a shift that day (unticked). </span>}
+              {unsure > 0 && <span style={{ color: "#b45309" }}>{unsure} hard to read: check the times. </span>}
+              A missing finish time is set to midnight (close).
+            </p>
+            <div style={{ overflow: "auto", minHeight: 0, flex: 1, borderRadius: 16, boxShadow: `inset 0 0 0 1px ${C.line}` }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+                <thead><tr style={{ textAlign: "left", color: C.sub, fontSize: 12 }}>{["Add", "Day", "On the sheet", "Person", "Start", "Finish", "Branch", ""].map((h) => <th key={h} style={{ padding: "8px 10px", fontWeight: 500, position: "sticky", top: 0, background: "#ffffff" }}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {rows.map((r, i) => (
+                    <tr key={i} style={{ borderTop: `1px solid ${C.line}`, opacity: r.keep ? 1 : 0.55 }}>
+                      <td style={{ padding: "6px 10px" }}><input type="checkbox" aria-label={`Add ${r.nameOnSheet} on ${DAY_NAMES[r.day]}`} checked={r.keep} disabled={step === "saving"} onChange={(e) => set(i, { keep: e.target.checked })} style={{ width: 18, height: 18 }} /></td>
+                      <td style={{ padding: "6px 10px", whiteSpace: "nowrap" }}>{dayHead(week.days[r.day])}</td>
+                      <td style={{ padding: "6px 10px", color: C.sub }}>{r.nameOnSheet}</td>
+                      <td style={{ padding: "6px 10px" }}>
+                        <select aria-label="Person" value={r.staffId} disabled={step === "saving"} onChange={(e) => { const id = Number(e.target.value); const clash = !!id && week.shifts.some((s) => s.staffId === id && s.date === week.days[r.day]); set(i, { staffId: id, clash, keep: !!id && !clash }); }} style={{ ...input, width: 150, boxShadow: r.staffId ? "none" : "inset 0 0 0 1.5px #fca5a5" }}>
+                          <option value={0}>Not on the list</option>
+                          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      </td>
+                      <td style={{ padding: "6px 10px" }}><input type="time" aria-label="Start" value={r.start} disabled={step === "saving"} onChange={(e) => set(i, { start: e.target.value })} style={{ ...input, width: 104 }} /></td>
+                      <td style={{ padding: "6px 10px" }}><input type="time" aria-label="Finish" value={r.end} disabled={step === "saving"} onChange={(e) => set(i, { end: e.target.value, endOnSheet: true })} style={{ ...input, width: 104, color: r.endOnSheet ? C.ink : C.sub }} /></td>
+                      <td style={{ padding: "6px 10px" }}>
+                        <select aria-label="Branch" value={r.branch} disabled={step === "saving"} onChange={(e) => set(i, { branch: e.target.value as Branch })} style={{ ...input, width: 128, background: BRANCH_COLOUR[r.branch].bg, color: BRANCH_COLOUR[r.branch].fg }}>
+                          <option value="cricklewood">Cricklewood</option><option value="streatham">Streatham</option>
+                        </select>
+                      </td>
+                      <td style={{ padding: "6px 10px", fontSize: 12, color: r.clash ? C.sub : "#b45309", minWidth: 90, lineHeight: 1.3 }}>{r.clash ? "Already on the rota" : r.unsure}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <button onClick={() => { setRows([]); setStep("pick"); }} disabled={step === "saving"} style={btnWhite}>Choose another file</button>
+              <button onClick={add} disabled={step === "saving" || !ready.length} style={{ ...btnBlack, marginLeft: "auto", opacity: ready.length ? 1 : 0.45 }}>
+                <Icon name="add" size={19} />{step === "saving" ? `Adding ${progress} of ${ready.length}…` : `Add ${ready.length} shift${ready.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
