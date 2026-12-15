@@ -993,7 +993,8 @@ function BranchTag({ branch }: { branch: string }) {
 /* ─── 19 · Staff phone: rota ─── */
 
 function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: ApprovedMe; rota: MyRota | null; requests: MyRequests | null; onBack: () => void; onAsk: (m: "swap" | "timeoff") => void; reload: () => void }) {
-  const [view, setView] = useState<"mine" | "team">("mine");
+  // Only "My shifts": staff don't see the whole team's rota.
+  const view = "mine" as "mine" | "team";
   const [wi, setWi] = useState(0);
   const weeks = rota?.weeks || [];
   const w = weeks[wi];
@@ -1006,9 +1007,6 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
   const nextShift = weeks.flatMap((x) => x.mine).find((s) => s.date > today || (s.date === today));
   const branchLine = BRANCH[mine[0]?.branch || me.branch] || "";
 
-  const tabBtn = (key: "mine" | "team", label: string) => (
-    <button role="tab" aria-selected={view === key} onClick={() => setView(key)} style={{ height: 38, border: 0, borderRadius: 19, background: view === key ? "#ffffff" : "transparent", color: view === key ? C.bg : "#ffffff", fontSize: 14, fontWeight: view === key ? 500 : 400, fontFamily: "inherit" }}>{label}</button>
-  );
 
   return (
     <main style={{ flex: 1, boxSizing: "border-box", padding: "calc(env(safe-area-inset-top) + 40px) 18px 18px", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -1025,10 +1023,6 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
         )}
       </div>
 
-      <div role="tablist" aria-label="Rota view" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4, padding: 4, borderRadius: 22, background: C.card }}>
-        {tabBtn("mine", "My shifts")}
-        {tabBtn("team", "Whole team")}
-      </div>
 
       {!rota ? (
         <div style={{ height: 80, borderRadius: 20, background: C.card }} />

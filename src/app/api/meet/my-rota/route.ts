@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireMeet } from "@/lib/meet-auth";
-import { getClockinStaff, getShifts } from "@/lib/clockin";
+import { getShifts } from "@/lib/clockin";
 import { addDays, londonToday, mondayOf, weekDays, weekLabel, shiftHours, publishedWeeks, shiftBranch } from "@/lib/meet-rota";
 
 export const dynamic = "force-dynamic";
@@ -28,26 +28,19 @@ export async function GET() {
     const homeOf = new Map(homes.map((h) => [h.clockinId, h.branch]));
     const branchOf = (s: (typeof visible)[number]) => shiftBranch(s.id, s.staffId, tagOf, homeOf);
 
-    const staff = await getClockinStaff();
-    const nameOf = new Map(staff.filter((s) => s.active).map((s) => [s.id, s.name]));
-    const roleOf = new Map(staff.map((s) => [s.id, s.role]));
-
     const weeks = mondays.map((monday) => {
       const days = weekDays(monday);
       const inWeek = visible.filter((s) => s.date >= days[0] && s.date <= days[6]);
       const mine = inWeek.filter((s) => s.staffId === me.person.id);
-      const myBranches = new Set(mine.map(branchOf).filter(Boolean));
-      if (myBranches.size === 0 && (me.branch === "cricklewood" || me.branch === "streatham")) myBranches.add(me.branch);
-      const team = inWeek
-        .filter((s) => nameOf.has(s.staffId) && (myBranches.size === 0 || myBranches.has(branchOf(s))))
-        .map((s) => ({ date: s.date, start: s.start, end: s.end, name: nameOf.get(s.staffId)!, role: roleOf.get(s.staffId) || "", me: s.staffId === me.person.id, branch: branchOf(s) }));
       return {
         week: monday,
         label: weekLabel(monday),
         published: shown.has(monday),
         days,
         mine: mine.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, notes: s.notes, branch: branchOf(s), hours: shiftHours(s.start, s.end) })),
-        team,
+        // Staff see only their own shifts, not who else is working (the owner's decision, 15 Dec 2026).
+        // Sent empty so phones still on an older version show nothing either.
+        team: [] as { date: string; start: string; end: string; name: string; role: string; me: boolean; branch: string }[],
       };
     });
 
