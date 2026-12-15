@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
-import { upcomingFeastDates, prettyDate } from "@/lib/saturday-brunch";
+import { prettyDate } from "@/lib/saturday-brunch";
+import { bookableFeastDates, feastExtraDates, feastOpenableDates, setFeastExtraDate } from "@/lib/brunch-settings";
 export const dynamic = "force-dynamic";
 
 /** GET /api/admin/saturday-brunch/dates — availability for each bookable Sunday. */
@@ -9,7 +10,9 @@ export async function GET() {
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const dates = upcomingFeastDates();
+  // The upcoming Sunday, plus any later ones opened early.
+  const [dates, extra, openable] = await Promise.all([bookableFeastDates(), feastExtraDates(), feastOpenableDates()]);
+  const extraSet = new Set(extra);
   try {
     const [settings, bookings] = await Promise.all([
       prisma.brunchDate.findMany({ where: { date: { in: dates } } }),
@@ -36,8 +39,11 @@ export async function GET() {
           booked,
           soldOut: !!s?.blocked || (capacity !== null && booked >= capacity),
           note: s?.note || "",
+          extra: extraSet.has(date), // opened early by an admin, can be taken off again
         };
       }),
+      // Sundays that can be opened next, e.g. when the upcoming one sells out.
+      openable: openable.map((date) => ({ date, prettyDate: prettyDate(date) })),
     });
   } catch {
     return NextResponse.json({ dates: [], notMigrated: true });
@@ -53,6 +59,15 @@ export async function PATCH(req: Request) {
   const date = String(body.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+  }
+
+  // { date, open: true }: let guests book a later Sunday now. { date, open: false }: take it off again.
+  if (typeof body.open === "boolean") {
+    if (body.open && !(await feastOpenableDates()).includes(date)) {
+      return NextResponse.json({ error: "That Sunday can't be opened" }, { status: 400 });
+    }
+    await setFeastExtraDate(date, body.open);
+    return NextResponse.json({ ok: true });
   }
 
   const data: { blocked?: boolean; hidden?: boolean; capacity?: number | null; note?: string } = {};

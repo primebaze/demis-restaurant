@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, type ReactNode } from "react";
 import EmailEveryonePanel from "@/components/admin/EmailEveryonePanel";
 import {
   Ban, CalendarCheck, CalendarDays, CalendarX2, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Eye, EyeOff, Forward,
-  Loader2, Mail, MailPlus, Trash2, Undo2, UserCheck, Users,
+  Loader2, Mail, MailPlus, Trash2, Undo2, UserCheck, Users, X,
 } from "lucide-react";
 import {
   OwnLayout, PageHead, GlassStats, Sheet, SheetTitle, SheetFooter, Tag, Empty, btn, table, tableWrap, type Tone } from "@/components/admin/ui";
@@ -124,7 +124,7 @@ function fmt(s: string) {
   return new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-type DateRow = { date: string; prettyDate: string; blocked: boolean; hidden: boolean; capacity: number | null; booked: number; soldOut: boolean; note: string };
+type DateRow = { date: string; prettyDate: string; blocked: boolean; hidden: boolean; capacity: number | null; booked: number; soldOut: boolean; note: string; extra?: boolean };
 
 const EMPTY: Summary = { reservations: 0, people: 0, drinkers: 0, confirmed: 0, cancelled: 0, revenue: 0 };
 
@@ -139,6 +139,9 @@ export default function AdminSaturdayBrunchPage() {
   const [loading, setLoading] = useState(true);
   const [dateRows, setDateRows] = useState<DateRow[]>([]);
   const [savingDate, setSavingDate] = useState("");
+  // Later Sundays that can be opened when the upcoming one sells out.
+  const [openable, setOpenable] = useState<{ date: string; prettyDate: string }[]>([]);
+  const [openPick, setOpenPick] = useState("");
 
   // "Email everyone" composer (bulk custom message)
   const [mailOpen, setMailOpen] = useState(false);
@@ -217,11 +220,12 @@ export default function AdminSaturdayBrunchPage() {
     const res = await fetch("/api/admin/saturday-brunch/dates");
     const d = await res.json();
     setDateRows(d.dates || []);
+    setOpenable(d.openable || []);
   }, []);
 
   useEffect(() => { fetchDates(); }, [fetchDates]);
 
-  async function saveDate(date: string, patch: { blocked?: boolean; hidden?: boolean; capacity?: number | null }) {
+  async function saveDate(date: string, patch: { blocked?: boolean; hidden?: boolean; capacity?: number | null; open?: boolean }) {
     setSavingDate(date);
     try {
       await fetch("/api/admin/saturday-brunch/dates", {
@@ -612,7 +616,7 @@ export default function AdminSaturdayBrunchPage() {
                         {d.booked} booked{d.capacity !== null ? ` of ${d.capacity}` : ""}
                       </span>
                     </div>
-                    <div className="mt-2.5 flex items-center gap-2">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <label className="flex h-9 items-center gap-1.5 rounded-full border border-sand-300 bg-sand-100 pl-3 pr-1 text-xs text-stone-500 focus-within:border-stone-500 focus-within:bg-sand-50">
                         Max
                         <input
@@ -634,7 +638,7 @@ export default function AdminSaturdayBrunchPage() {
                         onClick={() => saveDate(d.date, { blocked: !d.blocked })}
                         disabled={savingDate === d.date}
                         aria-label={`${d.blocked ? "Reopen" : "Mark sold out"} ${d.prettyDate}`}
-                        className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs transition disabled:opacity-50 ${d.blocked ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : "border-sand-300 bg-sand-50 text-stone-800 hover:border-red-200 hover:text-red-700"}`}
+                        className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs transition disabled:opacity-50 ${d.blocked ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : "border-sand-300 bg-sand-50 text-stone-800 hover:border-red-200 hover:text-red-700"}`}
                       >
                         {savingDate === d.date ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} /> : d.blocked ? <CalendarCheck className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Ban className="h-3.5 w-3.5" strokeWidth={1.75} />}
                         {d.blocked ? "Reopen" : "Sold out"}
@@ -648,11 +652,52 @@ export default function AdminSaturdayBrunchPage() {
                         {d.hidden ? <Eye className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />}
                         {d.hidden ? "Show" : "Hide"}
                       </button>
+                      {d.extra && (
+                        <button
+                          onClick={() => {
+                            if (d.booked > 0 && !confirm(`${d.booked} booked for ${d.prettyDate}. Take it off the booking page anyway? Their bookings stay.`)) return;
+                            saveDate(d.date, { open: false });
+                          }}
+                          disabled={savingDate === d.date}
+                          aria-label={`Take ${d.prettyDate} off the booking page`}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-sand-300 bg-sand-50 px-3 text-xs text-stone-800 transition hover:border-red-200 hover:text-red-700 disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Remove
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
               )}
             </div>
+            {/* Every Sunday on offer is sold out (or hidden): let the admin open the next one. */}
+            {dateRows.length > 0 && !dateRows.some((d) => !d.soldOut && !d.hidden) && openable.length > 0 && (
+              <div className="mt-1 border-t border-sand-200 pt-3">
+                <p className="text-[13px] text-stone-900">Open another Sunday</p>
+                <p className="mt-0.5 text-xs text-stone-500">Guests see the sold-out date crossed out and can book this one instead.</p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <select
+                    value={openPick || openable[0].date}
+                    onChange={(e) => setOpenPick(e.target.value)}
+                    aria-label="Sunday to open for booking"
+                    className="h-9 rounded-full border border-sand-300 bg-sand-100 px-3 text-[13px] text-stone-900 outline-none focus:border-stone-500"
+                  >
+                    {openable.map((o) => (
+                      <option key={o.date} value={o.date}>{shortDate(o.date, true)}</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => { const pick = openPick || openable[0].date; setOpenPick(""); saveDate(pick, { open: true }); }}
+                    disabled={!!savingDate}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    {savingDate ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} /> : <CalendarCheck className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                    Open for booking
+                  </button>
+                </div>
+              </div>
+            )}
           </Sheet>
         </div>
       </div>

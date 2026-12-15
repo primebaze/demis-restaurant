@@ -8,7 +8,7 @@ import {
 import { sendRawEmail, sendViaResend, isResendConfigured, type MailAttachment } from "@/lib/email";
 import { buildIcs, googleCalendarUrl, londonToUtc, type IcsEvent } from "@/lib/ics";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { brunchBookingsOpen } from "@/lib/brunch-settings";
+import { brunchBookingsOpen, bookableFeastDates } from "@/lib/brunch-settings";
 import { parseHeardFrom, heardFromLabel } from "@/lib/heard-from";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -63,7 +63,8 @@ export type DateAvailability = {
  * blocked it, or when its optional capacity has been reached.
  */
 async function availability(): Promise<DateAvailability[]> {
-  const dates = upcomingFeastDates();
+  // The upcoming Sunday, plus any later ones an admin opened because it sold out.
+  const dates = await bookableFeastDates().catch(() => upcomingFeastDates());
   try {
     const [settings, bookings] = await Promise.all([
       prisma.brunchDate.findMany({ where: { date: { in: dates } } }),
