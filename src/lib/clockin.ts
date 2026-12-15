@@ -49,7 +49,8 @@ export function isManagerRole(role: string): boolean {
  */
 type Kept = { at: number; value: unknown; loading?: Promise<unknown> };
 const kept = new Map<string, Kept>();
-const FRESH_MS = (path: string) => (path.startsWith("/staff") ? 10 * 60_000 : 20_000);
+// Staff list: 1 minute, so a role change in the clock-in app (e.g. made a manager) shows quickly.
+const FRESH_MS = (path: string) => (path.startsWith("/staff") ? 60_000 : 20_000);
 const STALE_MS = (path: string) => (path.startsWith("/staff") ? 60 * 60_000 : path.startsWith("/clocked-in") ? 60_000 : 5 * 60_000);
 
 async function cachedRead<T>(path: string): Promise<T> {

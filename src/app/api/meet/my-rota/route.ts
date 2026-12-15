@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireMeet } from "@/lib/meet-auth";
-import { getShifts } from "@/lib/clockin";
+import { getClockinStaff, getShifts } from "@/lib/clockin";
 import { addDays, londonToday, mondayOf, weekDays, weekLabel, shiftHours, publishedWeeks, shiftBranch } from "@/lib/meet-rota";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET: this week and next for the signed-in person. Only weeks a manager has
- * published are shown. Includes the whole team for the branches they work at,
- * and any newly published rota they haven't opened yet.
+ * published are shown. For each day they work, who else is on at the same branch
+ * (not the whole team's rota), and any newly published rota they haven't opened yet.
  */
 export async function GET() {
   const me = await requireMeet();
@@ -28,19 +28,27 @@ export async function GET() {
     const homeOf = new Map(homes.map((h) => [h.clockinId, h.branch]));
     const branchOf = (s: (typeof visible)[number]) => shiftBranch(s.id, s.staffId, tagOf, homeOf);
 
+    const staff = await getClockinStaff();
+    const nameOf = new Map(staff.filter((s) => s.active).map((s) => [s.id, s.name]));
+    const roleOf = new Map(staff.map((s) => [s.id, s.role]));
+
     const weeks = mondays.map((monday) => {
       const days = weekDays(monday);
       const inWeek = visible.filter((s) => s.date >= days[0] && s.date <= days[6]);
       const mine = inWeek.filter((s) => s.staffId === me.person.id);
+      // Only the days I work, and only the branch I'm at that day (owner's decision, 15 Dec 2026:
+      // staff see who they're working with, not the whole team's rota).
+      const myDayBranch = new Set(mine.map((s) => `${s.date}|${branchOf(s)}`));
+      const team = inWeek
+        .filter((s) => nameOf.has(s.staffId) && myDayBranch.has(`${s.date}|${branchOf(s)}`))
+        .map((s) => ({ date: s.date, start: s.start, end: s.end, name: nameOf.get(s.staffId)!, role: roleOf.get(s.staffId) || "", me: s.staffId === me.person.id, branch: branchOf(s) }));
       return {
         week: monday,
         label: weekLabel(monday),
         published: shown.has(monday),
         days,
         mine: mine.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, notes: s.notes, branch: branchOf(s), hours: shiftHours(s.start, s.end) })),
-        // Staff see only their own shifts, not who else is working (the owner's decision, 15 Dec 2026).
-        // Sent empty so phones still on an older version show nothing either.
-        team: [] as { date: string; start: string; end: string; name: string; role: string; me: boolean; branch: string }[],
+        team,
       };
     });
 
