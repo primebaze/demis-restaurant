@@ -12,6 +12,14 @@ import {
 type Booking = { id: string; name: string; email: string; phone: string; partySize: number; arrivalTime: string; package: string; packageLabel: string; pricePerHead: number; heardFrom: string; fromPopup?: boolean; status: string; confirmSentAt: string | null; confirmedAt: string | null; createdAt: string };
 type Summary = { reservations: number; people: number; drinkers: number; confirmed: number; cancelled: number; revenue: number; fromPopup?: number };
 
+/** What goes in the cancellation email after "Your table for 4 … has been cancelled." Edited copies are remembered on this computer. */
+const CANCEL_MESSAGE_KEY = "feast_cancel_message";
+const DEFAULT_CANCEL_MESSAGE = `We have a private event at the restaurant that day. The team has been working hard to get ready for it, and we didn't pause Sunday Feast bookings in time. We're really sorry for the inconvenience this has caused you.
+
+We'd love to have all {people} of you next time. On the day, we'll take **5% off your total bill**, with **complimentary hot drinks**.
+
+Again, our apologies.`;
+
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   booked: { tone: "gold", label: "Booked" },
   arrived: { tone: "ok", label: "Arrived" },
@@ -188,6 +196,55 @@ export default function AdminSaturdayBrunchPage() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const withEmail = bookings.filter((b) => b.status !== "cancelled" && b.email).length;
+  const active = bookings.filter((b) => b.status !== "cancelled");
+
+  // Cancelling, with an optional email to say so: one booking, or the whole Sunday ("day").
+  const [cancelFor, setCancelFor] = useState<Booking | "day" | null>(null);
+  // The panel only shows after a tap, so reading this computer's saved copy here can't clash with the server render.
+  const [cancelMsg, setCancelMsg] = useState(() => (typeof window !== "undefined" && window.localStorage.getItem(CANCEL_MESSAGE_KEY)) || DEFAULT_CANCEL_MESSAGE);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelNote, setCancelNote] = useState("");
+  const [cancelPreview, setCancelPreview] = useState("");
+  const cancelTargets = cancelFor === "day" ? active : cancelFor ? [cancelFor] : [];
+  const cancelWithEmail = cancelTargets.filter((b) => b.email).length;
+  function openCancel(target: Booking | "day") {
+    setCancelFor(target); setCancelNote(""); setCancelPreview("");
+  }
+  async function previewCancel() {
+    if (cancelPreview) return setCancelPreview("");
+    const res = await fetch("/api/admin/saturday-brunch/cancel", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...(cancelFor === "day" ? { date: resolvedDate } : { id: (cancelFor as Booking).id }), message: cancelMsg, preview: true }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok && d.html) setCancelPreview(d.html); else setCancelNote(d.error || "Couldn't make the preview");
+  }
+  async function doCancel(notify: boolean) {
+    if (!cancelFor) return;
+    const n = cancelTargets.length;
+    const what = cancelFor === "day" ? `all ${n} booking${n === 1 ? "" : "s"} for ${prettyDate}` : `${cancelFor.name}'s booking`;
+    if (!confirm(notify ? `Cancel ${what} and email ${cancelWithEmail === 1 ? "them" : `${cancelWithEmail} guests`}?` : `Cancel ${what} without emailing?`)) return;
+    setCancelBusy(true); setCancelNote("");
+    try {
+      if (notify) window.localStorage.setItem(CANCEL_MESSAGE_KEY, cancelMsg);
+      const res = await fetch("/api/admin/saturday-brunch/cancel", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...(cancelFor === "day" ? { date: resolvedDate } : { id: cancelFor.id }), notify, message: cancelMsg }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setCancelNote(d.error || "Couldn't cancel"); return; }
+      const parts = [`Cancelled ${d.cancelled}.`];
+      if (notify) parts.push(`Emailed ${d.emailed}.`);
+      if (d.failed) parts.push(`${d.failed} email${d.failed === 1 ? "" : "s"} didn't send.`);
+      if (d.noEmail) parts.push(`${d.noEmail} had no email: call them.`);
+      setCancelFor(null);
+      setConfirmNote(parts.join(" "));
+      fetchData();
+      fetchDates(); // "11 booked" in Availability goes down too
+    } finally {
+      setCancelBusy(false);
+    }
+  }
 
   // Master on/off for brunch bookings. null while loading.
   const [bookingsOpen, setBookingsOpen] = useState<boolean | null>(null);
@@ -257,6 +314,7 @@ export default function AdminSaturdayBrunchPage() {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
     });
     fetchData();
+    fetchDates();
   }
   async function remove(id: string) {
     if (!confirm("Delete this reservation?")) return;
@@ -424,6 +482,12 @@ export default function AdminSaturdayBrunchPage() {
                 <Mail className="h-[18px] w-[18px]" strokeWidth={1.5} />
                 Email everyone{withEmail ? ` (${withEmail})` : ""}
               </button>
+              {active.length > 0 && (
+                <button onClick={() => openCancel("day")} aria-expanded={cancelFor === "day"} className={cancelFor === "day" ? btn.dark : btn.light}>
+                  <CalendarX2 className="h-[18px] w-[18px]" strokeWidth={1.5} />
+                  Cancel this Sunday ({active.length})
+                </button>
+              )}
             </div>
             {confirmNote && (
               <p className="mt-3 flex items-center gap-2 rounded-xl bg-sand-200 px-3 py-2 text-[13px] text-stone-900" role="status">
@@ -474,7 +538,7 @@ export default function AdminSaturdayBrunchPage() {
                         <span className="pt-1 text-xs text-stone-500">Booked {fmt(b.createdAt)}</span>
                       </div>
                       <div className="mt-3">
-                        <RowActions b={b} labels sending={confirmingId === b.id} onConfirm={() => askToConfirm(b)} onStatus={(s) => setStatus(b.id, s)} onDelete={() => remove(b.id)} />
+                        <RowActions b={b} labels sending={confirmingId === b.id} onConfirm={() => askToConfirm(b)} onStatus={(s) => (s === "cancelled" ? openCancel(b) : setStatus(b.id, s))} onDelete={() => remove(b.id)} />
                       </div>
                     </li>
                   ))}
@@ -522,7 +586,7 @@ export default function AdminSaturdayBrunchPage() {
                           </td>
                           <td><StatusBits b={b} /></td>
                           <td className="text-right">
-                            <RowActions b={b} sending={confirmingId === b.id} onConfirm={() => askToConfirm(b)} onStatus={(s) => setStatus(b.id, s)} onDelete={() => remove(b.id)} />
+                            <RowActions b={b} sending={confirmingId === b.id} onConfirm={() => askToConfirm(b)} onStatus={(s) => (s === "cancelled" ? openCancel(b) : setStatus(b.id, s))} onDelete={() => remove(b.id)} />
                           </td>
                         </tr>
                       ))}
@@ -543,6 +607,52 @@ export default function AdminSaturdayBrunchPage() {
         </Sheet>
 
         <div className="contents lg:sticky lg:top-[96px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:flex lg:min-w-0 lg:flex-col lg:gap-3 lg:self-start">
+          {cancelFor && (
+            <section aria-label="Cancel bookings" className="order-first overflow-hidden rounded-[22px] bg-sand-50 text-stone-900 shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)] lg:order-none">
+              <div className="flex items-center border-b border-sand-200 px-5 pb-3.5 pt-5">
+                <h2 className="font-outfit text-[22px] font-normal tracking-tight">{cancelFor === "day" ? "Cancel this Sunday" : "Cancel booking"}</h2>
+                <button type="button" onClick={() => setCancelFor(null)} className="ml-auto text-sm text-stone-500 transition hover:text-stone-900">Close</button>
+              </div>
+              <div className="px-5 py-4">
+                <p className="text-[13px] leading-relaxed text-stone-700">
+                  {cancelFor === "day"
+                    ? `Cancels all ${cancelTargets.length} booking${cancelTargets.length === 1 ? "" : "s"} (${cancelTargets.reduce((n, b) => n + b.partySize, 0)} people) for ${prettyDate}. ${cancelWithEmail} ha${cancelWithEmail === 1 ? "s" : "ve"} an email.`
+                    : `Cancels ${cancelFor.name}'s table for ${cancelFor.partySize} on ${prettyDate}.${cancelFor.email ? "" : " No email on this booking, so call them."}`}
+                </p>
+                <label className="mt-3 block text-[13px] text-stone-900" htmlFor="cancel-msg">Message in the email</label>
+                <textarea
+                  id="cancel-msg"
+                  value={cancelMsg}
+                  onChange={(e) => { setCancelMsg(e.target.value); setCancelPreview(""); }}
+                  rows={10}
+                  className="mt-1.5 w-full rounded-2xl border border-sand-300 bg-sand-100 px-3.5 py-3 text-[13px] leading-relaxed text-stone-900 outline-none focus:border-stone-500 focus:bg-sand-50"
+                />
+                <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
+                  Comes after &ldquo;Your table for 4 at our Sunday Feast on {prettyDate || "the day"} has been cancelled.&rdquo; A blank line starts a new paragraph. {"{people}"} becomes their group size, and **words** go bold.
+                </p>
+                <div className="mt-2 flex items-center gap-3">
+                  <button type="button" onClick={previewCancel} className="text-[13px] text-stone-900 underline underline-offset-2">{cancelPreview ? "Hide preview" : "Preview email"}</button>
+                  <button type="button" onClick={() => { setCancelMsg(DEFAULT_CANCEL_MESSAGE); setCancelPreview(""); }} className="text-[13px] text-stone-500 underline underline-offset-2">Reset message</button>
+                </div>
+                {cancelPreview && (
+                  <iframe title="Email preview" srcDoc={cancelPreview} sandbox="" className="mt-3 h-[520px] w-full rounded-2xl border border-sand-300 bg-white" />
+                )}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {cancelWithEmail > 0 && (
+                    <button onClick={() => doCancel(true)} disabled={cancelBusy || !cancelMsg.trim()} className={btn.dark}>
+                      {cancelBusy ? <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={1.75} /> : <Mail className="h-[18px] w-[18px]" strokeWidth={1.5} />}
+                      {cancelFor === "day" ? `Cancel and email ${cancelWithEmail}` : "Cancel and email"}
+                    </button>
+                  )}
+                  <button onClick={() => doCancel(false)} disabled={cancelBusy} className={btn.light}>
+                    Cancel without email
+                  </button>
+                </div>
+                {cancelNote && <p className="mt-3 text-[13px] text-red-700" role="status">{cancelNote}</p>}
+              </div>
+            </section>
+          )}
+
           {mailOpen && (
             <EmailEveryonePanel
               className="order-first lg:order-none"
