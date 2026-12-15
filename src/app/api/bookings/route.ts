@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { blocksSlot } from "@/lib/blackouts";
+import { londonToday, londonHM } from "@/lib/london-time";
 import {
   generateConfirmationCode,
   generateManagementToken,
@@ -98,6 +99,12 @@ export async function POST(req: Request) {
 
     if (!/^\d{2}:\d{2}$/.test(time)) {
       return NextResponse.json({ error: "Invalid time format" }, { status: 400 });
+    }
+
+    // A date or time that has already gone (London time), e.g. a page left open since lunch.
+    const today = londonToday();
+    if (date < today || (date === today && time <= londonHM())) {
+      return NextResponse.json({ error: "That time has passed. Please pick a later time or another day." }, { status: 400 });
     }
 
     // Get location

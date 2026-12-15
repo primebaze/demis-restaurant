@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { londonToday, londonHM } from "@/lib/london-time";
 import { prisma } from "@/lib/prisma";
 import { getDayOfWeek } from "@/lib/booking-utils";
 import { isWholeDay, blocksSlot } from "@/lib/blackouts";
@@ -76,7 +77,7 @@ export async function GET(req: Request) {
   }
 
   // Check date is not in the past
-  const today = new Date().toISOString().split("T")[0];
+  const today = londonToday();
   if (date < today) {
     return NextResponse.json({ available: false, reason: "Date is in the past", slots: [] });
   }
@@ -103,9 +104,14 @@ export async function GET(req: Request) {
   });
 
   // Arrival times inside a timed blackout aren't offered at all.
+  // Today: times that have already gone aren't offered (London time).
+  const nowHM = date === today ? londonHM() : "";
   const slots = (specificSlots.length > 0 ? specificSlots : regularSlots).filter(
-    (slot) => !blackouts.some((b) => blocksSlot(b, slot.startTime))
+    (slot) => !blackouts.some((b) => blocksSlot(b, slot.startTime)) && (!nowHM || slot.startTime > nowHM)
   );
+  if (nowHM && slots.length === 0 && (specificSlots.length > 0 || regularSlots.length > 0)) {
+    return NextResponse.json({ available: false, reason: "No more times today. Please pick another day.", slots: [] });
+  }
 
   // Get existing bookings for this date + location
   const existingBookings = await prisma.booking.findMany({

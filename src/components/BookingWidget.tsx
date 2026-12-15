@@ -121,7 +121,8 @@ export default function BookingWidget({ initialLocations, initialAddOns, initial
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // ─── Calendar state ───
-  const todayStr = new Date().toISOString().split("T")[0];
+  // London date, not UTC (they differ just after midnight in summer).
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const [calMonth, setCalMonth] = useState(new Date().getMonth());
   const [calYear, setCalYear] = useState(new Date().getFullYear());
   const maxDate = getMaxDate(8);
