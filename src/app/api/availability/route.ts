@@ -143,6 +143,16 @@ export async function GET(req: Request) {
     };
   });
 
+
+  // The same time can be set up twice (two slot rows for 14:30). Guests see each time once,
+  // and booking it uses whichever row has more room left.
+  const byTime = new Map<string, (typeof availableSlots)[number]>();
+  for (const s of availableSlots) {
+    const have = byTime.get(s.startTime);
+    if (!have || s.remaining > have.remaining) byTime.set(s.startTime, s);
+  }
+  const uniqueSlots = Array.from(byTime.values()).sort((x, y) => x.startTime.localeCompare(y.startTime));
+
   return NextResponse.json({
     available: true,
     location: { id: location.id, name: location.name, slug: location.slug, phone: location.phone },
@@ -157,6 +167,6 @@ export async function GET(req: Request) {
           cancellationWindowH: policy.cancellationWindowH,
         }
       : null,
-    slots: availableSlots,
+    slots: uniqueSlots,
   });
 }
