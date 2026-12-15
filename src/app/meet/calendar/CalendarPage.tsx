@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Icon, personColourLight, initial, firstName } from "../ui";
 import { ManagerFrame, PAGE as C, panel, mono, useJson, postJson } from "../ManagerShell";
 import NewMeeting from "../NewMeeting";
+import { looking, onWake } from "../idle";
 
 /* 8 · Calendar. Values from the design canvas. */
 
@@ -49,8 +50,13 @@ export default function CalendarPage() {
   const meetings = useJson<{ meetings: Meeting[] }>(`/api/meet/meetings?from=${from}&to=${to}`);
   const tasks = useJson<{ tasks: Task[] }>("/api/meet/tasks?manage=1").data?.tasks || [];
 
-  useEffect(() => { const t = setInterval(() => { setClock((c) => c + 1); if (document.visibilityState === "visible") meetings.reload(); }, 15_000); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Every 15 seconds the clock moves, and meetings reload while someone is looking (idle.ts);
+  // at once on the first touch after a quiet spell.
+  useEffect(() => {
+    const t = setInterval(() => { setClock((x) => x + 1); if (looking()) meetings.reload(); }, 15_000);
+    const offWake = onWake(() => meetings.reload());
+    return () => { clearInterval(t); offWake(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = (meetings.data?.meetings || []).filter((m) => m.date >= from && m.date <= to);
   const due = tasks.filter((t) => (t.status === "open" || t.status === "help") && t.dueDate >= from && t.dueDate <= to);

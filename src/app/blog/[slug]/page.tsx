@@ -14,9 +14,11 @@ import { getInstagramPosts } from "@/lib/instagram";
 import { cache } from "react";
 
 // ISR: pages are pre-built at deploy (see generateStaticParams) and served as
-// static HTML from the CDN, so navigation is instant. They rebuild in the
-// background at most once a minute to pick up edits and new comments.
-export const revalidate = 60;
+// static HTML from the CDN, so navigation is instant. Publishing, editing or deleting
+// a post and approving a comment rebuild them at once (revalidateBlog in
+// src/lib/blog-revalidate.ts); otherwise once a day (view counts, "most read").
+// Was 60 seconds, which made every bot visit a rebuild (Vercel ISR writes).
+export const revalidate = 86400;
 
 // Pre-render every published post at build time so the first visit is instant,
 // not rendered on demand. New posts published later fall back to on-demand ISR

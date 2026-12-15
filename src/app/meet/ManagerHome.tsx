@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { Icon, IconFont, BRANCH, firstName, personColourLight, initial } from "./ui";
 import { Sidebar, useBadges, postJson } from "./ManagerShell";
 import NewMeeting from "./NewMeeting";
+import { looking, onWake } from "./idle";
 
 /*
  * 1 · Meetings home, for managers on a computer. Values from the design canvas:
@@ -38,29 +39,36 @@ export default function ManagerHome({ name }: { name: string }) {
   const [copied, setCopied] = useState("");
   const badges = useBadges();
 
-  const load = useCallback(async () => {
+  // Today's meetings: a small, cheap check, so it runs often (a meeting another manager starts
+  // or ends shows within about 10 seconds).
+  const loadMeetings = useCallback(async () => {
     const day = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
-    const [res, mres] = await Promise.all([
-      fetch("/api/meet/manager-home", { cache: "no-store" }).catch(() => null),
-      fetch(`/api/meet/meetings?from=${day}&to=${day}`, { cache: "no-store" }).catch(() => null),
-    ]);
+    const mres = await fetch(`/api/meet/meetings?from=${day}&to=${day}`, { cache: "no-store" }).catch(() => null);
+    if (mres?.ok) setMeetings((await mres.json()).meetings || []);
+  }, []);
+  // The summary (hours, who's in, requests): the heavy one, so once a minute.
+  const loadSummary = useCallback(async () => {
+    const res = await fetch("/api/meet/manager-home", { cache: "no-store" }).catch(() => null);
     const d = await res?.json().catch(() => ({}));
     if (!res?.ok) return setError(d?.error || "Can't load right now");
     setError("");
     setData(d);
-    if (mres?.ok) setMeetings((await mres.json()).meetings || []);
   }, []);
+  const load = useCallback(() => { loadSummary(); loadMeetings(); }, [loadSummary, loadMeetings]);
 
   useEffect(() => {
     load();
-    // Every 10 seconds: a meeting someone else starts or ends shows here straight away.
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 10_000);
+    // Only while someone is looking (see idle.ts): meetings every 10 seconds, the summary every
+    // minute. Nothing while the computer sits untouched; the first touch refreshes at once.
+    const m = setInterval(() => looking() && loadMeetings(), 10_000);
+    const t = setInterval(() => looking() && loadSummary(), 60_000);
+    const offWake = onWake(load);
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
     const onChange = () => setTimeout(load, 1500);
     window.addEventListener("meet:changed", onChange);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); };
-  }, [load]);
+    return () => { clearInterval(m); clearInterval(t); offWake(); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); };
+  }, [load, loadMeetings, loadSummary]);
 
   const date = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" }).format(new Date());
 

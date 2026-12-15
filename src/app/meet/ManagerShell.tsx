@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, IconFont } from "./ui";
+import { looking, onWake } from "./idle";
 
 /* Manager pages: the design's sidebar on computers, a slim top bar on phones. */
 
@@ -81,8 +82,10 @@ export function useBadges() {
     load();
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 15_000);
-    return () => { document.removeEventListener("visibilitychange", onShow); clearInterval(t); };
+    // Every minute while someone is looking (idle.ts); the first touch after a quiet spell refreshes at once.
+    const t = setInterval(() => looking() && load(), 60_000);
+    const offWake = onWake(load);
+    return () => { document.removeEventListener("visibilitychange", onShow); clearInterval(t); offWake(); };
   }, []);
   return b;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../ui";
+import { looking, onWake } from "../idle";
 
 /* Shared bits for the staff phone screens (dark). Values from the design canvas. */
 
@@ -62,11 +63,13 @@ export function useData<T>(url: string | null, every = 0) {
     load();
     const onShow = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onShow);
-    const t = every ? setInterval(() => { if (document.visibilityState === "visible") load(); }, every) : null;
+    // Only while someone is looking (idle.ts): an untouched phone or computer stops asking.
+    const t = every ? setInterval(() => { if (looking()) load(); }, every) : null;
+    const offWake = every ? onWake(load) : null;
     // A call just ended on this phone: lists that show live meetings refresh straight away.
     const onChange = () => { if (every) setTimeout(load, 1500); };
     window.addEventListener("meet:changed", onChange);
-    return () => { gone = true; document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); if (t) clearInterval(t); };
+    return () => { gone = true; document.removeEventListener("visibilitychange", onShow); window.removeEventListener("meet:changed", onChange); offWake?.(); if (t) clearInterval(t); };
   }, [url, tick, every]);
   return { data, error, reload: () => setTick((t) => t + 1), setData };
 }

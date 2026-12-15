@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireBlogAuthor } from "@/lib/blog-auth";
+import { revalidateBlog } from "@/lib/blog-revalidate";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
@@ -43,5 +44,6 @@ export async function PATCH(req: Request) {
     data: { status },
   });
 
+  revalidateBlog();
   return NextResponse.json({ comment });
 }

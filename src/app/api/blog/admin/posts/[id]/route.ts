@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireBlogAuthor } from "@/lib/blog-auth";
 import { sanitizeHtml, slugify } from "@/lib/blog-sanitize";
+import { revalidateBlog } from "@/lib/blog-revalidate";
 export const dynamic = "force-dynamic";
 
 export async function GET(
@@ -70,6 +71,7 @@ export async function PATCH(
     include: { author: { select: { name: true } }, category: { select: { name: true } } },
   });
 
+  revalidateBlog();
   return NextResponse.json({ post });
 }
 
@@ -82,5 +84,6 @@ export async function DELETE(
 
   const { id } = await params;
   await prisma.blogPost.delete({ where: { id } });
+  revalidateBlog();
   return NextResponse.json({ success: true });
 }

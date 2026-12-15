@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireBlogAuthor } from "@/lib/blog-auth";
 import { sanitizeHtml, slugify } from "@/lib/blog-sanitize";
+import { revalidateBlog } from "@/lib/blog-revalidate";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
       include: { author: { select: { name: true } }, category: { select: { name: true } } },
     });
 
+    revalidateBlog();
     return NextResponse.json({ post }, { status: 201 });
   } catch (error) {
     console.error("Create post error:", error);
