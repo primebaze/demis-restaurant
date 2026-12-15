@@ -380,7 +380,7 @@ type Req = {
 type MyRequests = { mine: Req[]; forMe: Req[] };
 type MyShift = { id: number; date: string; start: string; end: string; notes: string | null; branch: string; hours: number };
 type TeamShift = { date: string; start: string; end: string; name: string; role: string; me: boolean; branch: string };
-type RotaWeek = { week: string; label: string; published: boolean; days: string[]; mine: MyShift[]; team: TeamShift[] };
+type RotaWeek = { week: string; label: string; published: boolean; days: string[]; mine: MyShift[]; team: TeamShift[]; everyone?: TeamShift[] };
 type MyRota = { today: string; weeks: RotaWeek[]; unseen: { id: string; week: string; label: string; branch: string }[] };
 
 /** True on a computer-sized screen (the design's computer layouts start at 1024px). */
@@ -993,8 +993,8 @@ function BranchTag({ branch }: { branch: string }) {
 /* ─── 19 · Staff phone: rota ─── */
 
 function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: ApprovedMe; rota: MyRota | null; requests: MyRequests | null; onBack: () => void; onAsk: (m: "swap" | "timeoff") => void; reload: () => void }) {
-  // Only "My shifts": staff don't see the whole team's rota.
-  const view = "mine" as "mine" | "team";
+  // Staff see only their own shifts; managers also get a "Whole team" tab.
+  const [view, setView] = useState<"mine" | "team">("mine");
   const [wi, setWi] = useState(0);
   const weeks = rota?.weeks || [];
   const w = weeks[wi];
@@ -1006,7 +1006,10 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
   const hours = mine.reduce((a, s) => a + s.hours, 0);
   const nextShift = weeks.flatMap((x) => x.mine).find((s) => s.date > today || (s.date === today));
   const branchLine = BRANCH[mine[0]?.branch || me.branch] || "";
-
+  const canSeeTeam = me.manager;
+  const tabBtn = (key: "mine" | "team", label: string) => (
+    <button role="tab" aria-selected={view === key} onClick={() => setView(key)} style={{ height: 38, border: 0, borderRadius: 19, background: view === key ? "#ffffff" : "transparent", color: view === key ? C.bg : "#ffffff", fontSize: 14, fontWeight: view === key ? 500 : 400, fontFamily: "inherit" }}>{label}</button>
+  );
 
   return (
     <main style={{ flex: 1, boxSizing: "border-box", padding: "calc(env(safe-area-inset-top) + 40px) 18px 18px", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -1023,6 +1026,12 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
         )}
       </div>
 
+      {canSeeTeam && (
+        <div role="tablist" aria-label="Rota view" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4, padding: 4, borderRadius: 22, background: C.card }}>
+          {tabBtn("mine", "My shifts")}
+          {tabBtn("team", "Whole team")}
+        </div>
+      )}
 
       {!rota ? (
         <div style={{ height: 80, borderRadius: 20, background: C.card }} />
@@ -1030,7 +1039,7 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
         <div style={{ padding: "14px 16px", borderRadius: 20, background: C.card, color: C.muted, fontSize: 14, lineHeight: 1.5 }}>
           {published.length === 0 ? "No rota has been sent yet. You'll get a notification and an email when it is." : `The rota for ${w.label} hasn't been sent yet.`}
         </div>
-      ) : view === "mine" ? (
+      ) : view === "mine" || !canSeeTeam ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", borderRadius: 20, background: "#172e2a" }}>
             <Icon name="schedule" size={22} style={{ color: "#5eead4" }} />
@@ -1059,13 +1068,14 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
               }
               return list.map((s) => {
                 const others = (w.team || []).filter((t) => t.date === d && !t.me).map((t) => firstName(t.name));
-                const detail = [role, s.notes, others.length ? `with ${others.slice(0, 3).join(", ")}${others.length > 3 ? ` +${others.length - 3}` : ""}` : ""].filter(Boolean).join(" · ");
+                const detail = [role, s.notes].filter(Boolean).join(" · ");
                 return (
                   <li key={s.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 18, background: C.card, outline: d === today ? "1.5px solid #5eead4" : undefined }}>
                     {dayCol(false)}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--font-geist-mono), 'Geist Mono', monospace", fontSize: 14 }}>{s.start} – {s.end}<BranchTag branch={s.branch} /></p>
                       <p style={{ margin: "2px 0 0", fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{detail || BRANCH[s.branch] || ""}</p>
+                      {others.length > 0 && <p style={{ margin: "3px 0 0", fontSize: 12, lineHeight: 1.4, color: C.muted }}>With {others.join(", ")}</p>}
                     </div>
                     {(() => {
                       const sw = (requests?.mine || []).find((r) => r.kind === "swap" && r.shiftId === s.id && ["asked", "open", "agreed"].includes(r.status));
@@ -1085,7 +1095,7 @@ function RotaScreen({ me, rota, requests, onBack, onAsk, reload }: { me: Approve
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {w.days.map((d) => {
-            const people = w.team.filter((t) => t.date === d).sort((a, b) => a.start.localeCompare(b.start));
+            const people = (w.everyone || []).filter((t) => t.date === d).sort((a, b) => a.branch.localeCompare(b.branch) || a.start.localeCompare(b.start));
             return (
               <section key={d} style={{ padding: "12px 14px", borderRadius: 18, background: C.card, outline: d === today ? "1.5px solid #5eead4" : undefined }}>
                 <p style={{ margin: "0 0 6px", fontSize: 12, color: C.muted }}>{dayMonth(d)}</p>

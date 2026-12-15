@@ -42,6 +42,13 @@ export async function GET() {
       const team = inWeek
         .filter((s) => nameOf.has(s.staffId) && myDayBranch.has(`${s.date}|${branchOf(s)}`))
         .map((s) => ({ date: s.date, start: s.start, end: s.end, name: nameOf.get(s.staffId)!, role: roleOf.get(s.staffId) || "", me: s.staffId === me.person.id, branch: branchOf(s) }));
+      // Managers also get the whole team's rota, both branches (owner's decision, 15 Dec 2026).
+      // Never sent to other staff.
+      const everyone = me.manager
+        ? inWeek
+            .filter((s) => nameOf.has(s.staffId))
+            .map((s) => ({ date: s.date, start: s.start, end: s.end, name: nameOf.get(s.staffId)!, role: roleOf.get(s.staffId) || "", me: s.staffId === me.person.id, branch: branchOf(s) }))
+        : undefined;
       return {
         week: monday,
         label: weekLabel(monday),
@@ -49,6 +56,7 @@ export async function GET() {
         days,
         mine: mine.map((s) => ({ id: s.id, date: s.date, start: s.start, end: s.end, notes: s.notes, branch: branchOf(s), hours: shiftHours(s.start, s.end) })),
         team,
+        ...(everyone ? { everyone } : {}),
       };
     });
 
