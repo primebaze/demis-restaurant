@@ -608,7 +608,7 @@ export default function AdminSaturdayBrunchPage() {
 
         <div className="contents lg:sticky lg:top-[96px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:flex lg:min-w-0 lg:flex-col lg:gap-3 lg:self-start">
           {cancelFor && (
-            <section aria-label="Cancel bookings" className="order-first overflow-hidden rounded-[22px] bg-sand-50 text-stone-900 shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)] lg:order-none">
+            <section aria-label="Cancel bookings" className="order-first shrink-0 overflow-hidden rounded-[22px] bg-sand-50 text-stone-900 shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)] lg:order-none">
               <div className="flex items-center border-b border-sand-200 px-5 pb-3.5 pt-5">
                 <h2 className="font-outfit text-[22px] font-normal tracking-tight">{cancelFor === "day" ? "Cancel this Sunday" : "Cancel booking"}</h2>
                 <button type="button" onClick={() => setCancelFor(null)} className="ml-auto text-sm text-stone-500 transition hover:text-stone-900">Close</button>
@@ -635,7 +635,7 @@ export default function AdminSaturdayBrunchPage() {
                   <button type="button" onClick={() => { setCancelMsg(DEFAULT_CANCEL_MESSAGE); setCancelPreview(""); }} className="text-[13px] text-stone-500 underline underline-offset-2">Reset message</button>
                 </div>
                 {cancelPreview && (
-                  <iframe title="Email preview" srcDoc={cancelPreview} sandbox="" className="mt-3 h-[520px] w-full rounded-2xl border border-sand-300 bg-white" />
+                  <iframe title="Email preview" srcDoc={cancelPreview.replace("<body", `<style>table{width:100%!important;max-width:100%!important}body>table{padding:12px 8px!important}td{padding-left:18px!important;padding-right:18px!important}</style><body`)} sandbox="" className="mt-3 h-[520px] w-full rounded-2xl border border-sand-300 bg-white" />
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {cancelWithEmail > 0 && (
@@ -655,7 +655,7 @@ export default function AdminSaturdayBrunchPage() {
 
           {mailOpen && (
             <EmailEveryonePanel
-              className="order-first lg:order-none"
+              className="order-first shrink-0 lg:order-none"
               dayLabel={dayLabel || prettyDate}
               withEmail={withEmail}
               allCount={allCount}
