@@ -12,6 +12,14 @@ const MONTH_NAMES = [
 ];
 const DAY_HEADERS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** Dot colour per booking: still to happen, completed (green), no-show. */
+type DotKind = "active" | "done" | "missed";
+function dotClass(k: DotKind, selected: boolean) {
+  if (k === "done") return selected ? "bg-emerald-300" : "bg-emerald-500";
+  if (k === "missed") return selected ? "bg-stone-500" : "bg-stone-400";
+  return selected ? "bg-honey-300" : "bg-ember-400";
+}
+
 interface BookingEntry {
   id: string;
   code: string;
@@ -26,6 +34,7 @@ interface BookingEntry {
 interface DateEntry {
   date: string;
   count: number;
+  dots?: DotKind[];
   tableCount: number;
   totalCovers: number;
   bookings: BookingEntry[];
@@ -323,13 +332,13 @@ export default function CalendarPage() {
                     {hasBookings ? (
                       <span className="flex items-center gap-[3px]">
                         {entry.count <= 3 ? (
-                          Array.from({ length: entry.count }).map((_, j) => (
-                            <i key={j} className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-honey-300" : "bg-ember-400"}`} />
+                          (entry.dots || []).map((k, j) => (
+                            <i key={j} className={`h-1.5 w-1.5 rounded-full ${dotClass(k, isSelected)}`} />
                           ))
                         ) : (
                           <>
-                            <i className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-honey-300" : "bg-ember-400"}`} />
-                            <i className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-honey-300" : "bg-ember-400"}`} />
+                            <i className={`h-1.5 w-1.5 rounded-full ${dotClass((entry.dots || [])[0] || "active", isSelected)}`} />
+                            <i className={`h-1.5 w-1.5 rounded-full ${dotClass((entry.dots || [])[1] || "active", isSelected)}`} />
                             <span className={`ml-0.5 text-[10px] leading-none ${isSelected ? "text-honey-200" : "text-ember-600"}`}>{entry.count}</span>
                           </>
                         )}

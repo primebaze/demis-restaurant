@@ -39,11 +39,20 @@ interface BookingRow {
   createdAt: string;
 }
 
-/** Per-day counts from the calendar API (confirmed, awaiting deposit and modified bookings). */
+/** Per-day counts from the calendar API (every booking except cancelled ones). */
 interface CalDay {
   date: string;
   count: number;
   totalCovers: number;
+  dots: DotKind[];
+}
+
+/** Dot colour per booking: still to happen, completed (green), no-show. */
+type DotKind = "active" | "done" | "missed";
+function dotClass(k: DotKind, selected: boolean) {
+  if (k === "done") return selected ? "bg-emerald-300" : "bg-emerald-500";
+  if (k === "missed") return selected ? "bg-stone-500" : "bg-stone-400";
+  return selected ? "bg-honey-300" : "bg-ember-400";
 }
 
 interface Stats {
@@ -248,7 +257,7 @@ export default function AdminBookingsPage() {
       const res = await fetch(`/api/admin/calendar?${params}`);
       const data = await res.json();
       const map: Record<string, CalDay> = {};
-      for (const e of (data.dates || []) as CalDay[]) map[e.date] = { date: e.date, count: e.count, totalCovers: e.totalCovers };
+      for (const e of (data.dates || []) as CalDay[]) map[e.date] = { date: e.date, count: e.count, totalCovers: e.totalCovers, dots: e.dots || [] };
       setCalMap(map);
     } catch {
       setCalMap({});
@@ -600,8 +609,8 @@ export default function AdminBookingsPage() {
                 >
                   <span className="leading-none">{Number(ds.slice(8))}</span>
                   <span className="flex h-2 items-center gap-[3px]">
-                    {Array.from({ length: Math.min(n, 4) }).map((_, j) => (
-                      <i key={j} className={`h-1.5 w-1.5 rounded-full ${isSel ? "bg-honey-300" : "bg-ember-400"}`} />
+                    {(entry?.dots || []).slice(0, 4).map((k, j) => (
+                      <i key={j} className={`h-1.5 w-1.5 rounded-full ${dotClass(k, isSel)}`} />
                     ))}
                   </span>
                 </button>

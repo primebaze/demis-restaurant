@@ -25,9 +25,9 @@ export async function GET(req: Request) {
   const endDay = new Date(year, mon, 0).getDate();
   const endDate = `${year}-${String(mon).padStart(2, "0")}-${String(endDay).padStart(2, "0")}`;
 
+  // Every status, so a booking stays on its day after it is completed, a no-show or cancelled.
   const where: Record<string, unknown> = {
     date: { gte: startDate, lte: endDate },
-    status: { in: ["confirmed", "pending_payment", "modified"] },
   };
 
   if (locationSlug) {
@@ -73,16 +73,26 @@ export async function GET(req: Request) {
   }
   const allDates = Array.from(new Set([...Object.keys(byDate), ...xmas.map((x) => x.date), ...bulk.map((o) => o.date)])).sort();
 
-  // Summary per date
+  // Summary per date. Cancelled table bookings are listed but get no dot and don't count.
+  // Dots: "active" (still to happen), "done" (completed, green), "missed" (no-show).
   const dates = allDates.map((date) => {
-    const items = byDate[date] || [];
+    const all = byDate[date] || [];
+    const items = all.filter((b) => b.status !== "cancelled");
     const eve = xmas.filter((x) => x.date === date);
     const orders = bulk.filter((o) => o.date === date);
+    const kind = (st: string) => (st === "completed" ? "done" : st === "no_show" ? "missed" : "active");
+    const order = { active: 0, done: 1, missed: 2 } as const;
+    const dots = [
+      ...items.map((b) => kind(b.status)),
+      ...eve.map(() => "active" as const),
+      ...orders.map((o) => (o.status === "done" ? "done" : "active") as "done" | "active"),
+    ].sort((a, b) => order[a] - order[b]);
     return {
     date,
     count: items.length + eve.length + orders.length,
+    dots,
     tableCount: items.length,
-    totalCovers: items.reduce((sum, b) => sum + b.partySize, 0) + eve.reduce((sum, b) => sum + b.partySize, 0),
+    totalCovers: items.filter((b) => b.status !== "no_show").reduce((sum, b) => sum + b.partySize, 0) + eve.reduce((sum, b) => sum + b.partySize, 0),
     christmasEve: eve.map((x) => ({ id: x.id, guest: x.name, partySize: x.partySize, time: x.arrivalTime, location: BRANCH[x.branch] || x.branch, status: x.status })),
     christmasOrders: orders.map((o) => ({
       id: o.id,
@@ -94,7 +104,7 @@ export async function GET(req: Request) {
       where: o.fulfilment === "delivery" ? `delivery ${o.postcode.split(" ")[0]}` : `pick up, ${BRANCH[o.branch] || o.branch}`,
       paymentStatus: o.paymentStatus,
     })),
-    bookings: items.map((b) => ({
+    bookings: all.map((b) => ({
       id: b.id,
       code: b.confirmationCode,
       guest: b.guest.name,
