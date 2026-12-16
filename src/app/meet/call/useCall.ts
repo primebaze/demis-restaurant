@@ -19,6 +19,13 @@
  * - Going to the background (home screen, another app) isn't leaving: the others see "Away", and on
  *   return every broken link is rebuilt from scratch. Each connection has a session id, so a stale
  *   half of a link (one phone thinks it's connected, the other doesn't) is noticed and replaced.
+ * - Our call server connection is rebuilt "make before break": the new one is set up while the old
+ *   one keeps playing, so a rebuild that wasn't needed costs nothing, and only this phone shows
+ *   "Reconnecting you" (the others' tiles stay as they are). Coming back from the background first
+ *   checks whether sound is still arriving before rebuilding. A network change (Wi-Fi to 4G, back
+ *   online) rebuilds at once instead of waiting for the old route to time out.
+ * - Every few seconds the connection is measured; a weak one says so here, and the others see
+ *   "Weak connection" on our tile. Each rebuild is logged (why, how long, network) for the managers.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SfuLink, type SfuInfo } from "./sfu";
@@ -35,6 +42,8 @@ export type PeerView = {
   away: boolean;
   /** connecting: never connected yet · in · reconnecting: was in, dropped · failed: couldn't connect at all */
   state: "connecting" | "in" | "reconnecting" | "failed";
+  /** Their phone says its connection is weak (sound may break up). */
+  weak: boolean;
 };
 
 type Peer = PeerView & {
@@ -114,8 +123,13 @@ const AWAY_DROP_AFTER_MS = 15 * 60_000; // in the background this long: take the
 const HEARTBEAT_MS = 15_000; // call server: "still here" this often
 const SILENT_AFTER_MS = 45_000; // call server: nothing from them this long: show them as reconnecting
 const GONE_AFTER_MS = 105_000; // call server: nothing from them this long: take them off the screen
-const SFU_DOWN_REBUILD_MS = 5_000; // our call server connection dropped this long: start a new one
-const BACKGROUND_REBUILD_MS = 20_000; // away this long: the call server has dropped our tracks, so start again
+const SFU_DOWN_REBUILD_MS = 3_000; // our call server connection dropped this long: start a new one (cheap: the old one keeps playing meanwhile)
+const BACKGROUND_REBUILD_MS = 20_000; // away this long: check sound is still arriving before keeping the old connection
+const OLD_LINK_GRACE_MS = 6_000; // after a rebuild: keep the old connection this long, while the others move to our new tracks
+const QUALITY_MS = 3_000; // measure our connection this often
+const WEAK_LOSS = 0.08; // more than this share of sound lost (either way): weak
+const WEAK_RTT = 0.6; // a round trip slower than this (seconds): weak
+const MAX_CALL_LOGS = 12; // drop and weak-signal log lines per call, at most
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Development only: a short log of what the call engine did, for tests (window.__meetLog). */
@@ -124,6 +138,21 @@ const dlog = (...a: unknown[]) => {
   const w = window as unknown as { __meetLog?: string[] };
   (w.__meetLog ||= []).push(`${(performance.now() / 1000).toFixed(1)} ${a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")}`);
 };
+
+/** "wifi", "cellular" or "" (iPhones don't say). */
+type NetInfo = EventTarget & { type?: string; effectiveType?: string };
+const netInfo = (): NetInfo | null => (typeof navigator !== "undefined" ? ((navigator as Navigator & { connection?: NetInfo }).connection ?? null) : null);
+const netType = () => { const c = netInfo(); return c?.type || (c?.effectiveType ? `speed-${c.effectiveType}` : "unknown"); };
+
+/** Sound received on a connection so far (bytes), or -1 when nothing is being received. */
+async function bytesIn(pc: RTCPeerConnection): Promise<number> {
+  try {
+    const stats = await pc.getStats();
+    let n = -1;
+    stats.forEach((r: RTCStats & Record<string, unknown>) => { if (r.type === "inbound-rtp" && r.kind === "audio") n = Math.max(n, 0) + (Number(r.bytesReceived) || 0); });
+    return n;
+  } catch { return -1; }
+}
 
 /** Ask a link to find a new route. A closed link can't, and that's fine (it gets rebuilt). */
 const restart = (pc: RTCPeerConnection) => { try { if (pc.signalingState !== "closed") pc.restartIce(); } catch { /* closed */ } };
@@ -206,16 +235,22 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
   const sfuPeers = useRef(new Map<string, SfuPeer>());
   const sfuRestarting = useRef(false);
   const sfuDownSince = useRef(0);
+  /** Cuts short the wait between rebuild attempts (the network just came back). */
+  const wakeRestart = useRef<(() => void) | null>(null);
+  // How this phone's own connection is doing: shown as one line on screen, not on everyone's tile.
+  const [link, setLink] = useState<"ok" | "reconnecting" | "weak">("ok");
+  const weakSelf = useRef(false);
+  const logsLeft = useRef(MAX_CALL_LOGS);
 
   const base = `/api/meet/meetings/${meetingId}`;
-  const publish = useCallback(() => setPeers([...Array.from(peersRef.current.values()), ...Array.from(sfuPeers.current.values())].map(({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }) => ({ peerId, clockinId, name, stream, mic, cam, speaking, away, state }))), []);
+  const publish = useCallback(() => setPeers([...Array.from(peersRef.current.values()), ...Array.from(sfuPeers.current.values())].map(({ peerId, clockinId, name, stream, mic, cam, speaking, away, state, weak }) => ({ peerId, clockinId, name, stream, mic, cam, speaking, away, state, weak }))), []);
 
   const send = useCallback((to: string, kind: string, data: object = {}) =>
     post(`${base}/signal`, { from: myPeer.current, to, kind, data }).catch(() => {}), [base]);
 
   const away = useRef(false);
   const hello = useCallback(() => ({
-    name: me.name, clockinId: me.id, mic: micOn.current, cam: camOn.current, away: away.current,
+    name: me.name, clockinId: me.id, mic: micOn.current, cam: camOn.current, away: away.current, weak: weakSelf.current,
     ...(sfuMode.current && sfuInfo.current ? { sfu: sfuInfo.current } : {}),
   }), [me.name, me.id]);
 
@@ -227,6 +262,13 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       action: "netlog", peer: firstOf(p.name), state,
       local: Array.from(p.localTypes).join(","), remote: Array.from(p.remoteTypes).join(","), relay: relayRef.current,
     }).catch(() => {});
+  }, [base]);
+
+  /** One line about our own connection (a rebuild, a weak spell), a few per call at most. */
+  const callLog = useCallback((state: string, local: string, remote = "") => {
+    if (logsLeft.current <= 0) return;
+    logsLeft.current--;
+    post(base, { action: "netlog", peer: "callserver", state, local, remote, relay: relayRef.current }).catch(() => {});
   }, [base]);
 
   /**
@@ -263,7 +305,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     const pc = new RTCPeerConnection({ iceServers: iceServers.current });
     const p: Peer = {
       peerId, pc, clockinId: Number(info.clockinId) || Number(peerId.split("-")[0]) || 0, name: String(info.name || "Someone"),
-      stream: null, mic: info.mic !== false, cam: !!info.cam, speaking: false, away: !!info.away, state: "connecting",
+      stream: null, mic: info.mic !== false, cam: !!info.cam, speaking: false, away: !!info.away, state: "connecting", weak: false,
       session: randomId(), theirSession: "", restartedAt: 0, mendedAt: 0,
       polite: myPeer.current > peerId, makingOffer: false, ignoreOffer: false, pendingIce: [], iceTimer: null, level: null,
       earlyIce: [], everIn: false, since: Date.now(), reported: false, warned: false, connectedAt: 0, audioChecked: false, localTypes: new Set(), remoteTypes: new Set(),
@@ -435,7 +477,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       if (!info || typeof info.s !== "string" || !info.s) return null;
       p = {
         peerId: from, clockinId: Number(d.clockinId) || Number(from.split("-")[0]) || 0, name: String(d.name || "Someone"),
-        stream: null, mic: d.mic !== false, cam: !!d.cam, speaking: false, away: !!d.away, state: "connecting",
+        stream: null, mic: d.mic !== false, cam: !!d.cam, speaking: false, away: !!d.away, state: "connecting", weak: !!d.weak,
         remote: { s: "", a: "", v: "" }, pulled: {}, mids: {}, tracks: {}, level: null,
         everIn: false, since: now, lastSeen: now, warned: false, retryAt: 0, syncing: false, quiet: false,
       };
@@ -445,12 +487,14 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     if (d.name) p.name = String(d.name);
     if (d.mic !== undefined) p.mic = d.mic !== false;
     if (d.cam !== undefined) p.cam = !!d.cam;
+    if (d.weak !== undefined) p.weak = !!d.weak;
     const wasAway = p.away;
     if (d.away !== undefined) p.away = !!d.away;
     if (p.away && !wasAway) say(`${firstOf(p.name)} stepped away from the app`);
     if (info && typeof info.s === "string" && info.s) {
-      // A new session: they reconnected; their old tracks are gone.
-      if (p.remote.s && info.s !== p.remote.s && p.everIn && p.state === "in") { p.state = "reconnecting"; p.since = now; }
+      // A new session: they reconnected. A quiet rebuild ("mend": their old connection still plays
+      // until we've moved to the new one) isn't shown as a drop.
+      if (p.remote.s && info.s !== p.remote.s && p.everIn && p.state === "in" && !d.mend) { p.state = "reconnecting"; p.since = now; }
       p.remote = { s: info.s, a: String(info.a || ""), v: String(info.v || "") };
     }
     if (needsSync(p)) syncSfuPeer(p);
@@ -518,7 +562,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       const p = peersRef.current.get(s.from);
       if (p) {
         const wasAway = p.away;
-        p.mic = d.mic !== false; p.cam = !!d.cam; p.away = !!d.away;
+        p.mic = d.mic !== false; p.cam = !!d.cam; p.away = !!d.away; p.weak = !!d.weak;
         if (p.away && !wasAway) say(`${firstOf(p.name)} stepped away from the app`);
         publish();
       }
@@ -667,38 +711,43 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
   }, [base, onSfuTrack]);
 
   /**
-   * Start our call server connection again from scratch (it dropped, or the phone was away long
-   * enough for Cloudflare to drop our tracks), then receive everyone again and tell them.
+   * Start our call server connection again from scratch (it dropped, the network changed, or the
+   * phone was away long enough for Cloudflare to drop our tracks), then receive everyone again and
+   * tell them. Make before break: the old connection keeps playing until the new one is ready and
+   * the others have moved to our new tracks, so a rebuild that wasn't needed isn't heard. Only this
+   * phone shows it ("Reconnecting you"); everyone else's tile stays as it was.
    */
-  const restartSfu = useCallback(async (why: string) => {
+  const restartSfu = useCallback(async (why: string, downSince = 0) => {
     if (sfuRestarting.current || !alive.current || !sfuMode.current) return;
     sfuRestarting.current = true;
     dlog("sfu restart", why);
+    const began = downSince || sfuDownSince.current || Date.now();
     const old = sfu.current;
     sfu.current = null;
-    old?.close();
-    const now = Date.now();
-    for (const p of Array.from(sfuPeers.current.values())) {
-      p.pulled = {}; p.mids = {}; p.tracks = {}; p.syncing = false; p.retryAt = 0;
-      restream(p);
-      if (p.everIn) { if (p.state === "in") p.since = now; p.state = "reconnecting"; p.quiet = true; }
-    }
-    publish();
+    setLink("reconnecting");
+    // Receive everyone again on the new connection. Their streams stay as they are (still playing
+    // from the old connection, if it works) until the new tracks arrive.
+    for (const p of Array.from(sfuPeers.current.values())) { p.pulled = {}; p.mids = {}; p.syncing = false; p.retryAt = 0; }
+    let tries = 0;
     try {
-      for (let i = 0; alive.current; i++) {
+      for (; alive.current; tries++) {
         try { await startSfu(); break; } catch (e) {
           dlog("sfu restart failed", e instanceof Error ? e.message : String(e));
-          if (i === 1) say("Your connection dropped. Reconnecting…");
-          await sleep(Math.min(2000 * (i + 1), 10_000));
+          // Wait a little longer each time, unless the network comes back first.
+          await Promise.race([sleep(Math.min(2000 * (tries + 1), 10_000)), new Promise<void>((r) => { wakeRestart.current = r; })]);
+          wakeRestart.current = null;
         }
       }
-      if (!alive.current) return;
-      send("", "hello", hello()); // everyone receives our new tracks, and replies
+      if (!alive.current) { old?.close(); return; }
+      send("", "hello", { ...hello(), mend: true }); // everyone receives our new tracks, and replies
       for (const p of Array.from(sfuPeers.current.values())) syncSfuPeer(p);
+      if (old) setTimeout(() => old.close(), OLD_LINK_GRACE_MS);
+      setLink(weakSelf.current ? "weak" : "ok");
+      callLog("rebuilt", `why=${why} down=${Math.round((Date.now() - began) / 1000)}s tries=${tries + 1} net=${netType()}`, `people=${sfuPeers.current.size} oldlink=${old?.pc.connectionState || "none"}`);
     } finally {
       sfuRestarting.current = false;
     }
-  }, [startSfu, publish, say, send, hello, syncSfuPeer]);
+  }, [startSfu, send, hello, syncSfuPeer, callLog]);
 
   /* ─── Keep the screen awake and the microphone alive ─── */
 
@@ -741,6 +790,9 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     if (!me.id) return; // the page hasn't loaded who this is yet
     // This device's id in the call, made now that we know who is joining.
     myPeer.current = `${me.id}-${randomId()}`;
+    logsLeft.current = MAX_CALL_LOGS;
+    weakSelf.current = false;
+    setLink("ok");
     setStatus("joining");
     setError("");
     try {
@@ -881,7 +933,7 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       // Our own call server connection dropped for a while (or a restart is owed): start a new one.
       if (sfuMode.current && !sfuRestarting.current) {
         if (!sfu.current) restartSfu("none");
-        else if (sfu.current.pc.connectionState === "failed" || (sfuDownSince.current && now - sfuDownSince.current > SFU_DOWN_REBUILD_MS)) restartSfu(sfu.current.pc.connectionState);
+        else if (sfu.current.pc.connectionState === "failed" || (sfuDownSince.current && now - sfuDownSince.current > SFU_DOWN_REBUILD_MS)) restartSfu(sfu.current.pc.connectionState, sfuDownSince.current);
       }
       if (changed) publish();
     }, 250);
@@ -906,14 +958,28 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
         if (!navigator.sendBeacon?.(`${base}/signal`, new Blob([msg], { type: "application/json" }))) send("", "state", hello());
         return;
       }
+      if (!away.current) return; // already back (a second "visible")
       away.current = false;
       keepAwake();
-      const awayFor = hiddenAt ? Date.now() - hiddenAt : 0;
-      replaceAudio().then(() => {
+      const wentAt = hiddenAt;
+      hiddenAt = 0;
+      const awayFor = wentAt ? Date.now() - wentAt : 0;
+      replaceAudio().then(async () => {
         // The recorder stopped with the microphone: start it again.
         if (recorder.current?.state !== "recording") startPiece(startedAtRef.current);
-        // Away long enough for the call server to drop our tracks, or our link broke: start again.
-        if (sfuMode.current && (!sfu.current || sfu.current.pc.connectionState !== "connected" || awayFor > BACKGROUND_REBUILD_MS)) restartSfu("back");
+        if (!sfuMode.current) return;
+        const was = sfu.current;
+        // Our link broke while away: start again.
+        if (!was || was.pc.connectionState !== "connected") return restartSfu("back", wentAt);
+        if (awayFor <= BACKGROUND_REBUILD_MS) return;
+        // Away a while: if sound is still arriving, the connection is fine and nothing needs
+        // rebuilding (nobody sees a drop). Nothing arriving: Cloudflare has let it go, so rebuild.
+        const before = await bytesIn(was.pc);
+        await sleep(1500);
+        const after = await bytesIn(was.pc);
+        if (sfu.current !== was) return; // rebuilt meanwhile
+        if (before >= 0 && after > before && was.pc.connectionState === "connected") { callLog("back-kept", `away=${Math.round(awayFor / 1000)}s net=${netType()}`); return; }
+        restartSfu("back", wentAt);
       });
       ctxRef.current?.resume().catch(() => {});
       const longGone = awayFor > 4_000;
@@ -936,8 +1002,70 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
       post(base, { action: "here" }).catch(() => {});
     };
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(heartbeat); clearInterval(helloAgain); document.removeEventListener("visibilitychange", onShow); };
-  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, rebuildPeer, send, hello, audioCheck, startPiece, me.id, syncSfuPeer, dropSfuPeer, restartSfu]);
+
+    // The network changed (Wi-Fi to 4G, or back online): the old route is gone, so find a new one
+    // now rather than waiting seconds for it to time out. Android says when the network type
+    // changes; iPhones only say when they come back online (their drops are caught within ~3s).
+    let lastNet = netInfo()?.type || "";
+    const onNet = (e: Event) => {
+      if (!alive.current || document.visibilityState !== "visible") return;
+      const t = netInfo()?.type || "";
+      if (e.type !== "online" && (!t || t === lastNet)) return; // only a change of network, not of speed
+      lastNet = t;
+      dlog("network", e.type, t);
+      if (sfuMode.current) {
+        if (sfuRestarting.current) wakeRestart.current?.(); // waiting to try again: try now
+        else restartSfu(e.type === "online" ? "online" : `network-${t}`);
+      }
+      for (const p of Array.from(peersRef.current.values())) { p.restartedAt = Date.now(); restart(p.pc); }
+    };
+    window.addEventListener("online", onNet);
+    const net = netInfo();
+    net?.addEventListener?.("change", onNet);
+
+    // How good is our connection? Sound lost on the way in (from the call server) or out (what
+    // the call server reports back), and the round trip. Two weak readings in a row: say so here
+    // and tell the others; two good ones: clear it.
+    let prev = { lost: 0, recv: 0 };
+    let badRun = 0, goodRun = 0;
+    const quality = setInterval(async () => {
+      const l = sfu.current;
+      if (!alive.current || !l || document.visibilityState !== "visible" || l.pc.connectionState !== "connected") { badRun = goodRun = 0; return; }
+      let lost = 0, recv = 0, rtt = -1, upLoss = -1;
+      try {
+        const stats = await l.pc.getStats();
+        stats.forEach((r: RTCStats & Record<string, unknown>) => {
+          if (r.type === "inbound-rtp" && r.kind === "audio") { lost += Number(r.packetsLost) || 0; recv += Number(r.packetsReceived) || 0; }
+          if (r.type === "remote-inbound-rtp" && r.kind === "audio" && typeof r.fractionLost === "number") upLoss = Math.max(upLoss, r.fractionLost);
+          if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded" && typeof r.currentRoundTripTime === "number") rtt = Math.max(rtt, r.currentRoundTripTime);
+        });
+      } catch { return; }
+      const dl = lost - prev.lost, dr = recv - prev.recv;
+      prev = { lost, recv };
+      if (dl < 0 || dr < 0) return; // someone's tracks changed: start counting again
+      const downLoss = dl + dr >= 30 ? dl / (dl + dr) : 0;
+      const bad = downLoss > WEAK_LOSS || upLoss > WEAK_LOSS || rtt > WEAK_RTT;
+      const good = downLoss < WEAK_LOSS / 2 && upLoss < WEAK_LOSS / 2 && rtt < WEAK_RTT * 0.7;
+      badRun = bad ? badRun + 1 : 0;
+      goodRun = good ? goodRun + 1 : 0;
+      const was = weakSelf.current;
+      if (!was && badRun >= 2) weakSelf.current = true;
+      else if (was && goodRun >= 2) weakSelf.current = false;
+      if (weakSelf.current === was) return;
+      dlog("weak", weakSelf.current, { downLoss, upLoss, rtt });
+      if (!sfuRestarting.current) setLink(weakSelf.current ? "weak" : "ok");
+      sfu.current?.limitVideo(weakSelf.current).catch(() => {});
+      send("", "state", hello());
+      if (weakSelf.current) callLog("weak", `in=${Math.round(downLoss * 100)}% out=${upLoss < 0 ? "?" : Math.round(upLoss * 100)}% rtt=${rtt < 0 ? "?" : Math.round(rtt * 1000)}ms net=${netType()}`);
+    }, QUALITY_MS);
+
+    return () => {
+      clearInterval(poll); clearInterval(ping); clearInterval(meter); clearInterval(heartbeat); clearInterval(helloAgain); clearInterval(quality);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("online", onNet);
+      net?.removeEventListener?.("change", onNet);
+    };
+  }, [status, base, onSignal, flushUploads, keepAwake, replaceAudio, publish, report, say, dropPeer, rebuildPeer, send, hello, audioCheck, startPiece, me.id, syncSfuPeer, dropSfuPeer, restartSfu, callLog]);
 
   const stopAll = useCallback(() => {
     alive.current = false;
@@ -1051,5 +1179,5 @@ export function useCall(meetingId: string, me: { id: number; name: string }, opt
     send("", "state", hello());
   }, [send, hello]);
 
-  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, joinedAt, recording, pending, notice, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
+  return { status, error: error || saveError, peers, local, mic, cam, speakingSelf, startedAt, joinedAt, recording, pending, notice, link, join, leave, endAll, toggleMic, toggleCam, myPeerId: myPeer.current };
 }

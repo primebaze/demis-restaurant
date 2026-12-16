@@ -85,9 +85,14 @@ function Media({ stream, mirror, style }: { stream: MediaStream | null; mirror?:
 /** Not (yet) talking to this person: still connecting, dropped, or couldn't connect. */
 const notIn = (p: PeerView) => p.state !== "in" || p.away;
 const STATE_LABEL: Record<PeerView["state"], string> = { in: "", connecting: "Connecting…", reconnecting: "Reconnecting", failed: "Can't connect" };
+/** A label on their tile: not in yet, or in but on a weak connection. */
+const flagged = (p: PeerView) => notIn(p) || p.weak;
 /** "Away" when their app is in the background; otherwise how the link to them is doing. */
-const stateLabel = (p: PeerView) => (p.away ? "Away" : STATE_LABEL[p.state]);
-const stateIcon = (p: PeerView) => (p.away ? "pause" : p.state === "failed" ? "warning" : "sync");
+const stateLabel = (p: PeerView) => (p.away ? "Away" : p.state === "in" && p.weak ? "Weak connection" : STATE_LABEL[p.state]);
+const stateIcon = (p: PeerView) => (p.away ? "pause" : p.state === "failed" ? "warning" : p.state === "in" && p.weak ? "network_check" : "sync");
+/** This phone's own connection, in one line (not on everyone's tile). */
+const linkLine = (link: "ok" | "reconnecting" | "weak") =>
+  link === "reconnecting" ? "Reconnecting you…" : link === "weak" ? "Your connection is weak. Sound may break up." : "";
 
 /** Short notices in the call: "Mercy joined", "Mercy left". Shown for 4 seconds; flat, no glow. */
 function CallNotice({ notice, dark }: { notice: { id: number; text: string } | null; dark: boolean }) {
@@ -603,7 +608,7 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
             <>
               {main.cam && hasVideo(main.stream) ? <Media stream={main.stream} /> : (() => { const c = personColour(main.clockinId); return <span style={{ width: 96, height: 96, borderRadius: "50%", background: c.bg, color: c.fg, fontSize: 38, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", opacity: notIn(main) ? 0.5 : 1 }}>{initial(main.name)}</span>; })()}
               <span style={{ ...glass, position: "absolute", left: 12, top: 12, height: 30, padding: "0 12px", borderRadius: 15, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500 }}>
-                <Icon name={notIn(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{notIn(main) ? ` · ${stateLabel(main).toLowerCase()}` : ""}
+                <Icon name={flagged(main) ? stateIcon(main) : main.mic ? "graphic_eq" : "mic_off"} size={16} />{firstName(main.name)}{flagged(main) ? ` · ${stateLabel(main).toLowerCase()}` : ""}
               </span>
             </>
           ) : people ? null : (
@@ -632,13 +637,14 @@ function PhoneCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Speak
             {rest.map((p) => { const c = personColour(p.clockinId); return (
               <div role="listitem" key={p.peerId} style={{ position: "relative", height: 92, borderRadius: 18, overflow: "hidden", background: D.card, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `2px solid ${L.orange}` : "none", outlineOffset: -2 }}>
                 {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 42, height: 42, borderRadius: "50%", background: c.bg, color: c.fg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 600, opacity: notIn(p) ? 0.5 : 1 }}>{initial(p.name)}</span>}
-                {notIn(p) && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: p.state === "failed" ? "rgba(239,68,68,0.16)" : "rgba(251,191,36,0.15)", color: p.state === "failed" ? "#fca5a5" : "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name={stateIcon(p)} size={12} />{stateLabel(p)}</span>}
+                {flagged(p) && <span style={{ position: "absolute", top: 7, left: 7, right: 7, height: 20, borderRadius: 10, background: p.state === "failed" ? "rgba(239,68,68,0.16)" : "rgba(251,191,36,0.15)", color: p.state === "failed" ? "#fca5a5" : "#fcd34d", fontSize: 10, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 3 }}><Icon name={stateIcon(p)} size={12} />{stateLabel(p)}</span>}
                 {!p.mic && <Icon name="mic_off" size={16} style={{ position: "absolute", top: 8, right: 8, color: D.muted }} />}
                 <span style={{ position: "absolute", left: 0, right: 0, bottom: 7, textAlign: "center", fontSize: 11, color: "#d4d4d4" }}>{firstName(p.name)}</span>
               </div>
             ); })}
           </div>
         )}
+        {linkLine(call.link) && <p role="status" style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, fontWeight: 600, color: "#fcd34d" }}><Icon name={call.link === "weak" ? "network_check" : "sync"} size={16} />{linkLine(call.link)}</p>}
         {call.error && <p role="alert" style={{ margin: 0, fontSize: 12, color: "#fca5a5", textAlign: "center" }}>{call.error}</p>}
         {warn && <p role="status" style={{ margin: 0, fontSize: 12, color: "#fcd34d", textAlign: "center" }}>{warn}</p>}
         {people && <PeopleSheet d={d} call={call} onClose={() => setPeople(false)} />}
@@ -690,7 +696,7 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
     return (
       <div key={p.peerId} style={{ gridColumn: big ? "span 2" : undefined, gridRow: big ? "span 2" : undefined, position: "relative", borderRadius: 18, overflow: "hidden", background: p.cam && hasVideo(p.stream) ? "#2a1d14" : `linear-gradient(160deg, ${c.bg}, ${c.bg}cc)`, display: "flex", alignItems: "center", justifyContent: "center", outline: p.speaking ? `3px solid ${L.orange}` : "none", outlineOffset: -3, minHeight: 0 }}>
         {p.cam && hasVideo(p.stream) ? <Media stream={p.stream} /> : <span style={{ width: 66, height: 66, borderRadius: "50%", background: c.fg, color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 600, opacity: notIn(p) ? 0.55 : 1 }}>{initial(p.name)}</span>}
-        {notIn(p) && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: p.state === "failed" ? "#b91c1c" : "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name={stateIcon(p)} size={15} />{stateLabel(p)}</span>}
+        {flagged(p) && <span style={{ position: "absolute", top: 10, left: 10, height: 26, padding: "0 10px", borderRadius: 13, background: "rgba(255,255,255,0.85)", color: p.state === "failed" ? "#b91c1c" : "#92400e", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon name={stateIcon(p)} size={15} />{stateLabel(p)}</span>}
         {big && caption && <div style={{ ...glass, position: "absolute", left: "50%", bottom: 62, transform: "translateX(-50%)", maxWidth: "80%", padding: "8px 14px", borderRadius: 12, fontSize: 14, lineHeight: 1.4, textAlign: "center" }}><span style={{ fontWeight: 600 }}>{caption.name}:</span> {caption.text.length > 140 ? "…" + caption.text.slice(-140) : caption.text}</div>}
         <div style={{ position: "absolute", left: big ? 12 : 10, right: big ? 12 : 10, bottom: big ? 12 : 10, display: "flex", alignItems: "center", gap: big ? 8 : 6 }}>
           {(p.speaking || !p.mic) && <span role="img" aria-label={p.mic ? "Speaking" : "Muted"} style={{ ...glass, width: big ? 34 : 30, height: big ? 34 : 30, borderRadius: 17, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={p.mic ? "graphic_eq" : "mic_off"} size={big ? 18 : 16} /></span>}
@@ -739,6 +745,7 @@ function ComputerCall({ d, call, speaker }: { d: Detail; call: Call; speaker: Sp
                 </div>
               </div>
             </div>
+            {linkLine(call.link) && <p role="status" style={{ margin: 0, padding: "8px 12px", borderRadius: 12, background: "#fef3c7", color: "#92400e", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}><Icon name={call.link === "weak" ? "network_check" : "sync"} size={16} />{linkLine(call.link)}</p>}
             {call.error && <p role="alert" style={{ margin: 0, padding: "8px 12px", borderRadius: 12, background: "#fef3c7", color: "#92400e", fontSize: 13 }}>{call.error}</p>}
             {limitWarn && <p role="status" style={{ margin: 0, padding: "8px 12px", borderRadius: 12, background: "#fef3c7", color: "#92400e", fontSize: 13 }}>{limitWarn}</p>}
             <nav aria-label="Call controls" style={{ display: "flex", alignItems: "center", gap: 10 }}>

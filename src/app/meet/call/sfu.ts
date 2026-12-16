@@ -10,11 +10,40 @@
  *
  * Every change to the connection goes through one queue, so two changes never overlap (the
  * connection can only be in one handshake at a time).
+ *
+ * On a poor signal sound comes first: the microphone is sent at high priority with Opus's own
+ * repair data (in-band FEC, so a lost packet can be rebuilt from the next one), and the camera is
+ * capped lower while the connection is weak.
  */
 
 export type SfuInfo = { s: string; a: string; v: string };
 type Api = (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
 type Owner = { key: string; kind: "audio" | "video" };
+
+const VIDEO_KBPS = 600; // camera, normally
+const VIDEO_WEAK_KBPS = 150; // camera, while the connection is weak
+
+/** Ask for Opus in-band FEC in the call server's answer, if it didn't already. */
+export function withFec(sdp: string): string {
+  const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp)?.[1];
+  if (!pt) return sdp;
+  const fmtp = new RegExp(`a=fmtp:${pt} ([^\r\n]*)`);
+  const m = fmtp.exec(sdp);
+  if (m) return /useinbandfec=1/.test(m[1]) ? sdp : sdp.replace(fmtp, `a=fmtp:${pt} ${m[1]};useinbandfec=1`);
+  return sdp.replace(new RegExp(`(a=rtpmap:${pt} opus/48000[^\r\n]*)(\r?\n)`, "i"), `$1$2a=fmtp:${pt} minptime=10;useinbandfec=1$2`);
+}
+
+/** Sound first: the microphone at high priority, the camera within a bitrate cap. */
+async function tune(sender: RTCRtpSender, kind: "audio" | "video", weak = false) {
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings?.length) return;
+    p.encodings = p.encodings.map((e) => kind === "audio"
+      ? { ...e, priority: "high", networkPriority: "high" }
+      : { ...e, priority: "low", networkPriority: "low", maxBitrate: (weak ? VIDEO_WEAK_KBPS : VIDEO_KBPS) * 1000 });
+    await sender.setParameters(p);
+  } catch { /* not supported on this phone: sent as it is */ }
+}
 
 const name = (kind: string) => `${kind === "audio" ? "a" : "v"}-${Math.random().toString(36).slice(2, 12)}`;
 
@@ -29,6 +58,8 @@ export class SfuLink {
   /** Which person and kind each received track (by mid) belongs to. */
   private owners = new Map<string, Owner>();
   closed = false;
+  /** The connection is weak: keep the camera low. */
+  private weak = false;
 
   constructor(
     private api: Api,
@@ -100,12 +131,19 @@ export class SfuLink {
     await this.pc.setLocalDescription(await this.pc.createOffer());
     const trackName = name(kind);
     const r = await this.api({ action: "push", session: this.session, sdp: this.pc.localDescription?.sdp, tracks: [{ mid: tx.mid, name: trackName }] });
-    await this.pc.setRemoteDescription({ type: "answer", sdp: String(r.sdp) });
+    await this.pc.setRemoteDescription({ type: "answer", sdp: withFec(String(r.sdp)) });
     const t = (r.tracks as { error?: string }[] | undefined)?.[0];
     if (t?.error) throw new Error(t.error);
     if (placeholder) return; // not announced: nobody pulls it, and a real microphone gets its own track
+    await tune(tx.sender, kind, this.weak);
     if (kind === "audio") { this.audioTx = tx; this.audioName = trackName; }
     else { this.videoTx = tx; this.videoName = trackName; }
+  }
+
+  /** Weak connection: cap the camera lower (or lift the cap again), so the sound gets through. */
+  limitVideo(weak: boolean): Promise<void> {
+    this.weak = weak;
+    return this.videoTx ? tune(this.videoTx.sender, "video", weak) : Promise.resolve();
   }
 
   /** Stop sending the camera (Cloudflare drops a track that sends nothing, so it's closed). */

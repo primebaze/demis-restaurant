@@ -19,7 +19,7 @@ const ICONS = [
   "link", "lock", "lock_open", "logout", "mail", "mic", "mic_off", "more_horiz", "notifications", "notifications_active",
   "notifications_off", "open_in_full", "open_in_new", "pause", "person", "person_add", "photo_camera", "play_arrow",
   "policy", "priority_high", "push_pin", "radio_button_checked", "radio_button_unchecked", "repeat", "report", "restaurant_menu",
-  "savings", "schedule", "screen_lock_portrait", "search", "send", "sentiment_dissatisfied", "settings", "shield_person",
+  "savings", "schedule", "network_check", "screen_lock_portrait", "search", "send", "sentiment_dissatisfied", "settings", "shield_person",
   "smartphone", "south", "speaker_phone", "stop_circle", "storefront", "swap_horiz", "sync", "task_alt", "timer", "toggle_off",
   "touch_app", "verified_user", "videocam", "videocam_off", "view_timeline", "visibility_lock", "visibility_off", "volume_off", "volume_up", "warning",
 ].sort();
