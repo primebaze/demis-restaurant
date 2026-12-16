@@ -77,7 +77,8 @@ export async function GET(req: Request) {
   // Dots: "active" (still to happen), "done" (completed, green), "missed" (no-show).
   const dates = allDates.map((date) => {
     const all = byDate[date] || [];
-    const items = all.filter((b) => b.status !== "cancelled");
+    // "cancelled" (admin dropdown), "cancelled_guest" (guest's link, unpaid deposit) and "cancelled_admin".
+    const items = all.filter((b) => !b.status.startsWith("cancelled"));
     const eve = xmas.filter((x) => x.date === date);
     const orders = bulk.filter((o) => o.date === date);
     const kind = (st: string) => (st === "completed" ? "done" : st === "no_show" ? "missed" : "active");
