@@ -22,6 +22,8 @@ export type MailAttachment = { filename: string; content: string; contentType?: 
 const FROM_EMAIL =
   process.env.EMAIL_FROM || "Demi's Restaurant <bookings@demisrestaurant.co.uk>";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+/** Where a guest's reply goes, whichever address the email was sent from. */
+const REPLY_TO = process.env.EMAIL_REPLY_TO || "bookings@demisrestaurant.co.uk";
 
 // ─── Helpers ───
 
@@ -164,6 +166,7 @@ async function smtpSend(
       from: from || FROM_EMAIL,
       to,
       ...(cc?.length ? { cc } : {}),
+      replyTo: REPLY_TO,
       subject,
       html,
       ...(attachments?.length
@@ -247,6 +250,7 @@ export async function sendViaResend(to: string, subject: string, html: string, f
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: from || RESEND_FROM, to, subject, html,
+        reply_to: REPLY_TO,
         ...(cc?.length ? { cc } : {}),
         // Resend expects attachment content base64-encoded.
         ...(attachments?.length
@@ -278,7 +282,7 @@ export async function sendResendBatch(
     const res = await fetch("https://api.resend.com/emails/batch", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(messages.map((m) => ({ from: RESEND_FROM, to: m.to, subject: m.subject, html: m.html }))),
+      body: JSON.stringify(messages.map((m) => ({ from: RESEND_FROM, reply_to: REPLY_TO, to: m.to, subject: m.subject, html: m.html }))),
     });
     if (!res.ok) {
       console.error(`[Resend] Batch failed (${res.status}) for ${messages.length} messages`);
