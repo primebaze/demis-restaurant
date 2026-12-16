@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendBookingReminder } from "@/lib/email";
-import { readPreOrder } from "@/lib/preorder";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -15,7 +14,7 @@ function londonTomorrow(now = new Date()): string {
 
 /**
  * GET /api/cron/booking-reminders — once a day at 10:00 UTC (vercel.json: 10am in winter, 11am in summer). Sends the "getting ready for your
- * visit" email to every table booking for tomorrow that hasn't had one, with a link to order food.
+ * visit" email to every table booking for tomorrow that hasn't had one: booking details and the menu link.
  * Protected by CRON_SECRET (Vercel sends it as a Bearer token). Safe to run twice: each booking
  * is marked as sent, so nobody gets it twice.
  */
@@ -51,9 +50,7 @@ export async function GET(req: Request) {
       location: b.location.name,
       address: b.location.address,
       partySize: b.partySize,
-      orderPath: `/booking/order?${q}`,
       manageUrl: `/booking/manage?${q}`,
-      hasPreOrder: readPreOrder(b.preOrder).length > 0,
     }).catch(() => false);
     if (ok) {
       sent++;

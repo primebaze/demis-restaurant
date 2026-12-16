@@ -69,8 +69,6 @@ export async function GET(req: Request) {
       depositAmountPence: b.depositAmountPence,
       depositStatus: b.depositStatus,
       addOns: b.addOns.map((a) => ({ name: a.addOn.name, pricePence: a.addOn.pricePence })),
-      preOrder: Array.isArray(b.preOrder) ? b.preOrder : [],
-      preOrderNote: b.preOrderNote,
       createdAt: b.createdAt,
     })),
     total,

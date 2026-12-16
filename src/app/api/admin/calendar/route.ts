@@ -44,7 +44,6 @@ export async function GET(req: Request) {
       partySize: true,
       status: true,
       notes: true,
-      preOrder: true,
       confirmationCode: true,
       guest: { select: { name: true } },
       location: { select: { name: true, slug: true } },
@@ -115,7 +114,6 @@ export async function GET(req: Request) {
       location: b.location.name,
       status: b.status,
       notes: b.notes,
-      foodOrdered: Array.isArray(b.preOrder) ? (b.preOrder as { qty?: number }[]).reduce((n, l) => n + (Number(l?.qty) || 0), 0) : 0,
     })),
   };
   });

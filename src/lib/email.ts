@@ -1167,29 +1167,10 @@ export async function sendDirectGuestEmail(data: {
   return send(data.to, data.subject, buildGuestEmailHtml(data.message), { type: "direct" });
 }
 
-// ─── TABLE BOOKINGS: GETTING READY (day before) AND FOOD ORDERED AHEAD ───
-
-type PreOrderEmailLine = { name: string; qty: number; pricePence: number; note: string };
+// ─── TABLE BOOKINGS: GETTING READY (day before) ───
 
 const P = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;";
 const btnStyle = `${P} display:inline-block; background-color:#e8cc9c; color:#1a1a1a; text-decoration:none; font-weight:600; font-size:13px; padding:12px 32px; border-radius:6px;`;
-
-function preOrderRows(lines: PreOrderEmailLine[]): string {
-  const total = lines.reduce((n, l) => n + l.pricePence * l.qty, 0);
-  const rows = lines
-    .map(
-      (l) => `<tr>
-        <td style="${P} padding:8px 0; color:#333; font-size:14px; border-bottom:1px solid #eee;">
-          ${l.qty} × ${escapeHtml(l.name)}${l.note ? `<br><span style="color:#888; font-size:12px;">${escapeHtml(l.note)}</span>` : ""}
-        </td>
-        <td style="${P} padding:8px 0; color:#333; font-size:14px; text-align:right; white-space:nowrap; border-bottom:1px solid #eee; vertical-align:top;">${formatPence(l.pricePence * l.qty)}</td>
-      </tr>`
-    )
-    .join("");
-  return `<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">${rows}
-    <tr><td style="${P} padding:10px 0 0; color:#333; font-size:14px; font-weight:700;">Total</td>
-    <td style="${P} padding:10px 0 0; color:#333; font-size:14px; font-weight:700; text-align:right;">${formatPence(total)}</td></tr></table>`;
-}
 
 function detailRows(d: { date: string; time: string; location: string; partySize: number; address?: string }): string {
   const row = (k: string, v: string) =>
@@ -1203,7 +1184,7 @@ function detailRows(d: { date: string; time: string; location: string; partySize
     </table></td></tr></table>`;
 }
 
-/** Day before a table booking: what to expect, plus order food ahead from the menu. */
+/** Day before a table booking: booking details and a link to the menu. No food ordering. */
 export async function sendBookingReminder(data: {
   guestName: string;
   guestEmail: string;
@@ -1213,9 +1194,7 @@ export async function sendBookingReminder(data: {
   location: string;
   address?: string;
   partySize: number;
-  orderPath: string;
   manageUrl: string;
-  hasPreOrder: boolean;
 }): Promise<boolean> {
   const first = data.guestName.split(" ")[0] || "there";
   const body = `
@@ -1224,93 +1203,15 @@ export async function sendBookingReminder(data: {
       Hi ${escapeHtml(first)}, we're looking forward to seeing you tomorrow. Here are your booking details.
     </p>
     ${detailRows(data)}
-    <h3 style="${P} margin:0 0 8px; font-size:15px; font-weight:700; color:#333;">${data.hasPreOrder ? "Your food order" : "Know what you'd like to eat?"}</h3>
     <p style="${P} margin:0 0 18px; color:#555; font-size:14px; line-height:1.7;">
-      ${
-        data.hasPreOrder
-          ? "Thanks for ordering ahead. You can still change your order until 1 hour before your booking."
-          : "Order your food now and we'll have it ready when you arrive. You pay on the day. Orders close 1 hour before your booking."
-      }
+      Take a look at our menu before you come.
     </p>
-    <p style="margin:0 0 12px; text-align:center;">
-      <a href="${SITE_URL}${data.orderPath}" style="${btnStyle}">${data.hasPreOrder ? "View or change your order" : "Order your food"}</a>
+    <p style="margin:0 0 24px; text-align:center;">
+      <a href="${SITE_URL}/menu" style="${btnStyle}">See the menu</a>
     </p>
-    <p style="margin:0 0 24px; text-align:center;">${linkRow("See the full menu", `${SITE_URL}/menu`)}</p>
     <p style="${P} margin:0; color:#888; font-size:13px; line-height:1.7; text-align:center;">
       Need to change something? ${linkRow("Manage your booking", `${SITE_URL}${data.manageUrl}`)} or reply to this email.
     </p>
   `;
   return send(data.guestEmail, `Getting ready for your visit to Demi's tomorrow`, emailLayout(body, data.confirmationCode), { type: "reminder" });
-}
-
-/** Guest: we've got your food order. */
-export async function sendPreOrderConfirmation(data: {
-  guestName: string;
-  guestEmail: string;
-  confirmationCode: string;
-  date: string;
-  time: string;
-  location: string;
-  partySize: number;
-  lines: PreOrderEmailLine[];
-  note: string;
-  orderPath: string;
-}): Promise<boolean> {
-  const first = data.guestName.split(" ")[0] || "there";
-  const body = `
-    <h2 style="${P} margin:0 0 20px; text-align:center; font-size:18px; font-weight:700; color:#333;">We've got your food order</h2>
-    <p style="${P} margin:0 0 20px; color:#555; font-size:14px; line-height:1.7;">
-      Hi ${escapeHtml(first)}, thanks for ordering ahead. We'll have it ready for your table. You pay on the day.
-    </p>
-    ${detailRows(data)}
-    ${preOrderRows(data.lines)}
-    ${data.note ? `<p style="${P} margin:12px 0 0; color:#555; font-size:13px; line-height:1.6;"><strong>Your note:</strong> ${escapeHtml(data.note)}</p>` : ""}
-    <p style="margin:24px 0 0; text-align:center;">
-      <a href="${SITE_URL}${data.orderPath}" style="${btnStyle}">Change your order</a>
-    </p>
-    <p style="${P} margin:12px 0 0; color:#888; font-size:12px; text-align:center;">You can change it until 1 hour before your booking.</p>
-  `;
-  return send(data.guestEmail, `Your food order for ${formatDate(data.date)}`, emailLayout(body, data.confirmationCode), { type: "preorder" });
-}
-
-/** Restaurant: a guest ordered food ahead (to the bookings inbox, managers copied in). Kept plain. */
-export async function sendAdminPreOrder(data: {
-  confirmationCode: string;
-  guestName: string;
-  guestEmail: string;
-  guestPhone?: string | null;
-  date: string;
-  time: string;
-  location: string;
-  partySize: number;
-  lines: PreOrderEmailLine[];
-  note: string;
-  changed: boolean;
-}): Promise<boolean> {
-  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "bookings@demisrestaurant.co.uk";
-  const row = (k: string, v: string) =>
-    `<tr><td style="padding:6px 0;color:#888;font-size:13px;width:110px;">${k}</td><td style="padding:6px 0;color:#111;font-size:14px;font-weight:600;">${v}</td></tr>`;
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f4f4;font-family:Helvetica,Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 20px;"><tr><td align="center">
-<table width="520" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:10px;overflow:hidden;">
-  <tr><td style="background:#141210;padding:18px 28px;color:#e8cc9c;font-size:14px;font-weight:700;letter-spacing:1px;">${data.changed ? "FOOD ORDER CHANGED" : "FOOD ORDERED AHEAD"}</td></tr>
-  <tr><td style="padding:22px 28px;"><table width="100%" cellpadding="0" cellspacing="0">
-    ${row("Name", escapeHtml(data.guestName))}
-    ${row("Booking", escapeHtml(data.confirmationCode))}
-    ${row("When", `${formatDate(data.date)}, ${escapeHtml(data.time)}`)}
-    ${row("Where", escapeHtml(data.location))}
-    ${row("Guests", String(data.partySize))}
-    ${data.guestPhone ? row("Phone", escapeHtml(data.guestPhone)) : ""}
-  </table>
-  <div style="height:16px"></div>
-  ${data.lines.length ? preOrderRows(data.lines) : `<p style="color:#8b0000;font-size:14px;margin:0;">The guest removed their whole order.</p>`}
-  ${data.note ? `<p style="margin:12px 0 0;color:#333;font-size:13px;"><strong>Note:</strong> ${escapeHtml(data.note)}</p>` : ""}
-  </td></tr>
-</table></td></tr></table></body></html>`;
-  return send(
-    adminEmail,
-    `${data.changed ? "Food order changed" : "Food ordered ahead"} · ${data.confirmationCode} · ${data.guestName} (${data.partySize})`,
-    html,
-    { type: "admin", cc: await getAlertCc(adminEmail) }
-  );
 }

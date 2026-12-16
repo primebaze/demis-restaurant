@@ -161,9 +161,11 @@ model Booking {
   stripePaymentIntentId String?
   managementToken       String    @unique // for guest magic link access
   reminderSent          Boolean   @default(false) // "getting ready for your booking" email sent (day before)
-  preOrder              Json      @default("[]") // food ordered ahead from the website menu: [{ name, group, qty, pricePence, note }]
-  preOrderNote          String    @default("") // anything else the guest added (allergies, spice level)
-  preOrderAt            DateTime? // when the guest last saved their food order
+  // Not used: online food ordering was removed on 2026-12-16 (guests call instead). Kept so the
+  // columns already in the database aren't dropped by the next db push.
+  preOrder              Json      @default("[]")
+  preOrderNote          String    @default("")
+  preOrderAt            DateTime?
   acceptedTermsAt       DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
