@@ -1020,100 +1020,46 @@ function PhonesPanel() {
   );
 }
 
-/* ──── Booking alerts: managers CC'd on new booking emails ──── */
+/* ──── Booking alerts: managers from the clock-in app, CC'd on new booking emails ──── */
 function AlertsPanel() {
-  const [main, setMain] = useState("");
-  const [cc, setCc] = useState<string[] | null>(null);
-  const [adding, setAdding] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [data, setData] = useState<{ main: string; managers: { name: string; email: string | null }[] | null; error?: string } | null>(null);
 
   useEffect(() => {
     fetch("/api/admin/booking-alerts", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => {
-        setMain(d.main || "");
-        setCc(d.cc || []);
-      })
-      .catch(() => setNote({ type: "error", text: "Couldn't load the list." }));
+      .then(setData)
+      .catch(() => setData({ main: "", managers: null, error: "Couldn't load the list." }));
   }, []);
 
-  async function save(next: string[], done: string) {
-    setBusy(true);
-    setNote(null);
-    const res = await fetch("/api/admin/booking-alerts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cc: next }),
-    });
-    const d = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) {
-      setNote({ type: "error", text: d.error || "Couldn't save that." });
-      return false;
-    }
-    setCc(d.cc || []);
-    setNote({ type: "success", text: done });
-    return true;
-  }
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    const email = adding.trim().toLowerCase();
-    if (!email || !cc) return;
-    if (cc.includes(email) || email === main.toLowerCase()) {
-      setNote({ type: "error", text: "That address already gets them." });
-      return;
-    }
-    if (await save([...cc, email], `${email} added.`)) setAdding("");
-  }
-
-  function remove(email: string) {
-    if (!cc || !confirm(`Stop sending booking emails to ${email}?`)) return;
-    save(cc.filter((x) => x !== email), `${email} removed.`);
-  }
-
-  if (!cc) return <p className="text-sm text-stone-500">{note?.text || "Loading..."}</p>;
+  if (!data) return <p className="text-sm text-stone-500">Loading...</p>;
+  const managers = data.managers || [];
 
   return (
     <div className="max-w-xl space-y-4">
       <p className="text-sm text-stone-600">
-        Every new booking email goes to {main || "the bookings inbox"}. Anyone below is copied in: table bookings, Sunday Feast, Sunday buffet, Christmas Eve, set menu groups and buffet bookings.
+        Every new booking email goes to {data.main || "the bookings inbox"}, with the managers below copied in: table bookings, Sunday Feast, Sunday buffet, Christmas Eve, set menu groups and buffet bookings.
       </p>
-      {note && (
-        <div className={`rounded-2xl px-4 py-2.5 text-sm ${note.type === "success" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{note.text}</div>
-      )}
+      {data.error && <p className="rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{data.error}</p>}
 
       <div className={card}>
         <CardTitle>Copied in</CardTitle>
-        {cc.length === 0 ? (
-          <p className="text-sm text-stone-500">Nobody yet.</p>
+        {data.managers && managers.length === 0 ? (
+          <p className="text-sm text-stone-500">No active managers in the clock-in app.</p>
         ) : (
           <ul className="divide-y divide-sand-200">
-            {cc.map((email) => (
-              <li key={email} className="flex items-center gap-3 py-2.5">
-                <span className="min-w-0 flex-1 break-all text-sm text-stone-900">{email}</span>
-                <button type="button" disabled={busy} onClick={() => remove(email)} aria-label={`Remove ${email}`} title="Remove" className={iconDelete}>
-                  <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                </button>
+            {managers.map((m) => (
+              <li key={m.name + (m.email || "")} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2.5">
+                <span className="text-sm text-stone-900">{m.name}</span>
+                <span className={`min-w-0 break-all text-xs ${m.email ? "text-stone-500" : "text-red-700"}`}>{m.email || "No email in the clock-in app, so not copied in"}</span>
               </li>
             ))}
           </ul>
         )}
       </div>
 
-      <div className={card}>
-        <CardTitle>Add a manager</CardTitle>
-        <form onSubmit={add} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <label className="block min-w-0">
-            <span className={label}>Email</span>
-            <input type="email" value={adding} onChange={(e) => setAdding(e.target.value)} required className={field} placeholder="name@example.com" />
-          </label>
-          <button type="submit" disabled={busy} className={`${btn.primary} justify-center`}>
-            {busy ? "Saving..." : "Add"}
-          </button>
-        </form>
-      </div>
+      <p className="text-xs text-stone-500">
+        This list comes from the clock-in app. Make someone a manager there to add them; turn them off when they leave and they stop getting these emails.
+      </p>
     </div>
   );
 }

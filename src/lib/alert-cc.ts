@@ -1,46 +1,57 @@
+import { getClockinStaff, isManagerRole, type ClockinStaff } from "@/lib/clockin";
 import { prisma } from "@/lib/prisma";
 
-/** AppSetting key holding the managers CC'd on every booking alert (JSON array of emails). */
-export const ALERT_CC_KEY = "booking_alert_cc";
-export const ALERT_CC_MAX = 20;
+/**
+ * Managers copied in on every new booking email come from the clock-in app:
+ * anyone there with the manager role who is still active and has an email.
+ * Turn someone off in the clock-in app (they've left) and they stop getting them.
+ */
 
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
-export function isEmail(s: string): boolean {
-  return s.length <= 254 && EMAIL_RE.test(s);
+export type AlertManager = { name: string; email: string | null };
+
+function managersOf(staff: ClockinStaff[]): AlertManager[] {
+  return staff
+    .filter((s) => s.active && isManagerRole(s.role))
+    .map((s) => {
+      const e = String(s.email || "").trim().toLowerCase();
+      return { name: s.name, email: EMAIL_RE.test(e) ? e : null };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Clean a list: trimmed, lower case, valid, no repeats, at most ALERT_CC_MAX. */
-export function cleanEmails(list: unknown): string[] {
-  if (!Array.isArray(list)) return [];
-  const out: string[] = [];
-  for (const v of list) {
-    const e = String(v ?? "").trim().toLowerCase();
-    if (isEmail(e) && !out.includes(e)) out.push(e);
-  }
-  return out.slice(0, ALERT_CC_MAX);
+/** Active managers from the clock-in app, with their email (null if none saved there). */
+export async function alertManagers(): Promise<AlertManager[]> {
+  return managersOf(await getClockinStaff());
 }
 
-export async function readAlertCc(): Promise<string[]> {
-  const row = await prisma.appSetting.findUnique({ where: { key: ALERT_CC_KEY } });
-  if (!row?.value) return [];
-  try {
-    return cleanEmails(JSON.parse(row.value));
-  } catch {
-    return [];
-  }
+/** The last good staff list the site saved (see clockin.ts), for when the clock-in app is slow or down. */
+async function savedManagers(): Promise<AlertManager[]> {
+  const row = await prisma.meetSetting.findUnique({ where: { key: "clockin_staff_copy" } });
+  if (!row) return [];
+  const staff = (JSON.parse(row.value) as ClockinStaff[]).map((s) => ({ ...s, role: String(s.role || "").toLowerCase(), active: !!s.active }));
+  return managersOf(staff);
 }
 
 /**
- * The managers to CC on a booking alert, minus the main address it is already going to.
- * Never throws: if the list can't be read, the alert still goes to the main address.
+ * The managers to CC on a booking alert, minus the main address it already goes to.
+ * Never throws and never holds a booking up for long: if the clock-in app can't be
+ * reached in time, the alert still goes to the main address.
  */
 export async function getAlertCc(mainTo?: string): Promise<string[]> {
+  const main = (mainTo || "").trim().toLowerCase();
+  let managers: AlertManager[] = [];
   try {
-    const main = (mainTo || "").trim().toLowerCase();
-    return (await readAlertCc()).filter((e) => e !== main);
+    managers = await Promise.race([
+      alertManagers(),
+      new Promise<AlertManager[]>((_, reject) => setTimeout(() => reject(new Error("timed out")), 3000)),
+    ]);
   } catch (error) {
-    console.error("[Alerts] Could not read the manager CC list", error);
-    return [];
+    console.error("[Alerts] Clock-in app not answering, using the last saved staff list", error);
+    managers = await savedManagers().catch(() => []);
   }
+  const out: string[] = [];
+  for (const m of managers) if (m.email && m.email !== main && !out.includes(m.email)) out.push(m.email);
+  return out;
 }
