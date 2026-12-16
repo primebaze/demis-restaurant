@@ -59,7 +59,7 @@ async function main() {
       name: "Streatham Hill",
       slug: "streatham",
       address: "67 Streatham Hill, London SW2 4TX",
-      phone: "020 3904 6977",
+      phone: "020 8213 6357",
       isActive: true,
     },
   });
