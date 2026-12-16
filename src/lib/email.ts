@@ -1228,8 +1228,8 @@ export async function sendBookingReminder(data: {
     <p style="${P} margin:0 0 18px; color:#555; font-size:14px; line-height:1.7;">
       ${
         data.hasPreOrder
-          ? "Thanks for ordering ahead. You can still change your order until 3 hours before your booking."
-          : "Order your food now and we'll have it ready when you arrive. You pay on the day. Orders close 3 hours before your booking."
+          ? "Thanks for ordering ahead. You can still change your order until 1 hour before your booking."
+          : "Order your food now and we'll have it ready when you arrive. You pay on the day. Orders close 1 hour before your booking."
       }
     </p>
     <p style="margin:0 0 12px; text-align:center;">
@@ -1268,7 +1268,7 @@ export async function sendPreOrderConfirmation(data: {
     <p style="margin:24px 0 0; text-align:center;">
       <a href="${SITE_URL}${data.orderPath}" style="${btnStyle}">Change your order</a>
     </p>
-    <p style="${P} margin:12px 0 0; color:#888; font-size:12px; text-align:center;">You can change it until 3 hours before your booking.</p>
+    <p style="${P} margin:12px 0 0; color:#888; font-size:12px; text-align:center;">You can change it until 1 hour before your booking.</p>
   `;
   return send(data.guestEmail, `Your food order for ${formatDate(data.date)}`, emailLayout(body, data.confirmationCode), { type: "preorder" });
 }

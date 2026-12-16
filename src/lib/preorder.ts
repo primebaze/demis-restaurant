@@ -69,7 +69,7 @@ export function readPreOrder(value: unknown): PreOrderLine[] {
 export const PREORDER_STATUSES = ["confirmed", "modified", "pending_payment"];
 
 /** Orders close this many hours before the booking time, so the kitchen has notice. */
-export const CUTOFF_HOURS = 3;
+export const CUTOFF_HOURS = 1;
 
 export function preOrderClosesAt(date: string, time: string): Date {
   return new Date(londonToUtc(date, time).getTime() - CUTOFF_HOURS * 3600_000);
