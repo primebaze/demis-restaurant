@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getAlertCc } from "@/lib/alert-cc";
 import {
   upcomingFeastDates, prettyDate, BRUNCH_LOCATION, BRUNCH_ADDRESS, BRUNCH_PRICE, FEAST_NAME,
   FEAST_MIN_PARTY, FEAST_MAX_PARTY, BRUNCH_WINDOW_MIN, ARRIVAL_SLOTS, isArrivalSlot, packageLabel, addMinutes,
@@ -22,9 +23,9 @@ function esc(s: string): string {
 }
 
 /** Send via Resend when configured, else SMTP. Reports whether it worked. */
-async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[]): Promise<boolean> {
-  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments))) return true;
-  return sendRawEmail(to, subject, html, undefined, attachments);
+async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[], cc?: string[]): Promise<boolean> {
+  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments, cc))) return true;
+  return sendRawEmail(to, subject, html, undefined, attachments, cc);
 }
 
 /** The guest's sitting, as a calendar event: from arrival, as long as the dining window timed at the door. */
@@ -241,9 +242,10 @@ export async function POST(req: Request) {
 
   // Must be awaited — Vercel freezes the function once the response is returned.
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "bookings@demisrestaurant.co.uk";
+  const adminCc = await getAlertCc(adminEmail);
   const [guestSent, adminSent] = await Promise.all([
     withTimeout(deliver(email, `Your ${FEAST_NAME} reservation is confirmed`, guestEmailHtml({ name, date, partySize, arrivalTime, pkg, pricePerHead, calendarUrl: googleCalendarUrl(brunchEvent({ id: booking.id, date, arrivalTime, partySize, pkg })) }), [{ filename: "demis-sunday-feast.ics", content: buildIcs(brunchEvent({ id: booking.id, date, arrivalTime, partySize, pkg })), contentType: "text/calendar; charset=utf-8; method=PUBLISH" }])).catch(() => false),
-    withTimeout(deliver(adminEmail, `New ${FEAST_NAME} reservation · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, partySize, arrivalTime, pkg, pricePerHead, heardFrom }))).catch(() => false),
+    withTimeout(deliver(adminEmail, `New ${FEAST_NAME} reservation · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, partySize, arrivalTime, pkg, pricePerHead, heardFrom }), undefined, adminCc)).catch(() => false),
   ]);
   if (!guestSent) console.error(`[Feast] Guest confirmation email FAILED → ${email}`);
   if (!adminSent) console.error(`[Feast] Admin notification email FAILED → ${adminEmail}`);

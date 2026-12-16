@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getAlertCc } from "@/lib/alert-cc";
 import { upcomingSunday, prettyDate, BUFFET_START, BUFFET_END, BUFFET_LOCATION, BUFFET_ADDRESS, ARRIVAL_SLOTS, isArrivalSlot } from "@/lib/sunday-buffet";
 import { sendRawEmail, sendViaResend, isResendConfigured, type MailAttachment } from "@/lib/email";
 import { buildIcs, googleCalendarUrl, londonToUtc, type IcsEvent } from "@/lib/ics";
@@ -16,9 +17,9 @@ function esc(s: string): string {
 }
 
 /** Send via Resend (from bookings@demisrestaurant.co.uk) when configured, else SMTP. */
-async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[]): Promise<boolean> {
-  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments))) return true;
-  return sendRawEmail(to, subject, html, undefined, attachments);
+async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[], cc?: string[]): Promise<boolean> {
+  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments, cc))) return true;
+  return sendRawEmail(to, subject, html, undefined, attachments, cc);
 }
 
 /** The guest's sitting, as a calendar event. Ends when service does (4pm). */
@@ -130,12 +131,13 @@ export async function POST(req: Request) {
   // returned, which kills any in-flight request mid-TLS-handshake. Sent in
   // parallel so the guest only waits for one round-trip.
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "bookings@demisrestaurant.co.uk";
+  const adminCc = await getAlertCc(adminEmail);
   const event = buffetEvent({ id: booking.id, date, arrivalTime, partySize });
   const invite: MailAttachment[] = [{ filename: "demis-sunday-buffet.ics", content: buildIcs(event), contentType: "text/calendar; charset=utf-8; method=PUBLISH" }];
 
   const [guestSent, adminSent] = await Promise.all([
     withTimeout(deliver(email, "Your Sunday buffet reservation is confirmed", guestEmailHtml({ name, date, partySize, arrivalTime, calendarUrl: googleCalendarUrl(event) }), invite)).catch(() => false),
-    withTimeout(deliver(adminEmail, `New Sunday buffet reservation · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, partySize, arrivalTime }))).catch(() => false),
+    withTimeout(deliver(adminEmail, `New Sunday buffet reservation · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, partySize, arrivalTime }), undefined, adminCc)).catch(() => false),
   ]);
   // Never fail the booking over email, but do surface the problem in the logs.
   if (!guestSent) console.error(`[Buffet] Guest confirmation email FAILED → ${email}`);

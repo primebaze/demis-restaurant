@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, type ReactNode } from "react";
-import { CalendarX, Check, ChevronRight, Clock, Info, Lock, Pencil, PlusCircle, ShieldCheck, Smartphone, Store, Trash2, type LucideIcon } from "lucide-react";
+import { BellRing, CalendarX, Check, ChevronRight, Clock, Info, Lock, Pencil, PlusCircle, ShieldCheck, Smartphone, Store, Trash2, type LucideIcon } from "lucide-react";
 import { OwnLayout, PageHead, Seg, Sheet, StatTile, Tag, btn, field, DateField } from "@/components/admin/ui";
 
 interface AddOn {
@@ -40,13 +40,14 @@ interface Location {
   slug: string;
 }
 
-type Tab = "policies" | "addons" | "blackouts" | "timeslots" | "phones" | "password";
+type Tab = "policies" | "addons" | "blackouts" | "timeslots" | "alerts" | "phones" | "password";
 
 const TABS: { key: Tab; label: string; sub: string; intro: string; icon: LucideIcon }[] = [
   { key: "policies", label: "Booking policies", sub: "Party size, deposits, cancel window", intro: "One set of rules for each location", icon: ShieldCheck },
   { key: "timeslots", label: "Time slots", sub: "When each location takes bookings", intro: "When each location takes bookings, day by day", icon: Clock },
   { key: "addons", label: "Add-ons", sub: "Extras guests can add to a booking", intro: "Extras guests can add to a booking", icon: PlusCircle },
   { key: "blackouts", label: "Blackout dates", sub: "Days or hours closed to bookings", intro: "Days or hours closed to bookings", icon: CalendarX },
+  { key: "alerts", label: "Booking alerts", sub: "Who gets new booking emails", intro: "Managers copied in on every new booking email", icon: BellRing },
   { key: "phones", label: "Meetings phones", sub: "Approve phones for Demi's Meetings", intro: "Staff phones signing in to meeting.demisrestaurant.co.uk", icon: Smartphone },
   { key: "password", label: "Password", sub: "Change the admin password", intro: "Change the admin password", icon: Lock },
 ];
@@ -110,7 +111,7 @@ export default function AdminSettingsPage() {
 
   return (
     <OwnLayout>
-      <PageHead title="Settings" subtitle="Booking rules, time slots, add-ons, blackout dates, meetings phones and your password" />
+      <PageHead title="Settings" subtitle="Booking rules, time slots, add-ons, blackout dates, booking alerts, meetings phones and your password" />
 
       {loading ? (
         <div className="flex h-64 items-center justify-center font-light text-white/85">Loading settings...</div>
@@ -177,6 +178,7 @@ export default function AdminSettingsPage() {
             {tab === "timeslots" && <TimeSlotsPanel locations={locations} />}
             {tab === "addons" && <AddOnsPanel addOns={addOns} onRefresh={fetchSettings} />}
             {tab === "blackouts" && <BlackoutsPanel blackoutDates={blackoutDates} locations={locations} onRefresh={fetchSettings} />}
+            {tab === "alerts" && <AlertsPanel />}
             {tab === "phones" && <PhonesPanel />}
             {tab === "password" && <PasswordPanel />}
           </Sheet>
@@ -1013,6 +1015,104 @@ function PhonesPanel() {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* ──── Booking alerts: managers CC'd on new booking emails ──── */
+function AlertsPanel() {
+  const [main, setMain] = useState("");
+  const [cc, setCc] = useState<string[] | null>(null);
+  const [adding, setAdding] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/admin/booking-alerts", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => {
+        setMain(d.main || "");
+        setCc(d.cc || []);
+      })
+      .catch(() => setNote({ type: "error", text: "Couldn't load the list." }));
+  }, []);
+
+  async function save(next: string[], done: string) {
+    setBusy(true);
+    setNote(null);
+    const res = await fetch("/api/admin/booking-alerts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cc: next }),
+    });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setNote({ type: "error", text: d.error || "Couldn't save that." });
+      return false;
+    }
+    setCc(d.cc || []);
+    setNote({ type: "success", text: done });
+    return true;
+  }
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const email = adding.trim().toLowerCase();
+    if (!email || !cc) return;
+    if (cc.includes(email) || email === main.toLowerCase()) {
+      setNote({ type: "error", text: "That address already gets them." });
+      return;
+    }
+    if (await save([...cc, email], `${email} added.`)) setAdding("");
+  }
+
+  function remove(email: string) {
+    if (!cc || !confirm(`Stop sending booking emails to ${email}?`)) return;
+    save(cc.filter((x) => x !== email), `${email} removed.`);
+  }
+
+  if (!cc) return <p className="text-sm text-stone-500">{note?.text || "Loading..."}</p>;
+
+  return (
+    <div className="max-w-xl space-y-4">
+      <p className="text-sm text-stone-600">
+        Every new booking email goes to {main || "the bookings inbox"}. Anyone below is copied in: table bookings, Sunday Feast, Sunday buffet, Christmas Eve, set menu groups and buffet bookings.
+      </p>
+      {note && (
+        <div className={`rounded-2xl px-4 py-2.5 text-sm ${note.type === "success" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{note.text}</div>
+      )}
+
+      <div className={card}>
+        <CardTitle>Copied in</CardTitle>
+        {cc.length === 0 ? (
+          <p className="text-sm text-stone-500">Nobody yet.</p>
+        ) : (
+          <ul className="divide-y divide-sand-200">
+            {cc.map((email) => (
+              <li key={email} className="flex items-center gap-3 py-2.5">
+                <span className="min-w-0 flex-1 break-all text-sm text-stone-900">{email}</span>
+                <button type="button" disabled={busy} onClick={() => remove(email)} aria-label={`Remove ${email}`} title="Remove" className={iconDelete}>
+                  <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className={card}>
+        <CardTitle>Add a manager</CardTitle>
+        <form onSubmit={add} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="block min-w-0">
+            <span className={label}>Email</span>
+            <input type="email" value={adding} onChange={(e) => setAdding(e.target.value)} required className={field} placeholder="name@example.com" />
+          </label>
+          <button type="submit" disabled={busy} className={`${btn.primary} justify-center`}>
+            {busy ? "Saving..." : "Add"}
+          </button>
+        </form>
       </div>
     </div>
   );

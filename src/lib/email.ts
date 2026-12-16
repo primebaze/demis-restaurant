@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { buildIcs, londonToUtc, type IcsEvent } from "@/lib/ics";
 import { prisma } from "@/lib/prisma";
+import { getAlertCc } from "@/lib/alert-cc";
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "mail.demisrestaurant.co.uk",
@@ -155,12 +156,14 @@ async function smtpSend(
   subject: string,
   html: string,
   from?: string,
-  attachments?: MailAttachment[]
+  attachments?: MailAttachment[],
+  cc?: string[]
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     await transporter.sendMail({
       from: from || FROM_EMAIL,
       to,
+      ...(cc?.length ? { cc } : {}),
       subject,
       html,
       ...(attachments?.length
@@ -184,23 +187,23 @@ async function send(
   to: string,
   subject: string,
   html: string,
-  opts?: { type?: string; skipLog?: boolean; from?: string; attachments?: MailAttachment[] }
+  opts?: { type?: string; skipLog?: boolean; from?: string; attachments?: MailAttachment[]; cc?: string[] }
 ): Promise<boolean> {
-  if (opts?.skipLog) return (await smtpSend(to, subject, html, opts.from, opts.attachments)).ok;
+  if (opts?.skipLog) return (await smtpSend(to, subject, html, opts.from, opts.attachments, opts.cc)).ok;
 
   let provider = "resend";
   let error = "";
-  let ok = isResendConfigured() && (await sendViaResend(to, subject, html, opts?.from, opts?.attachments));
+  let ok = isResendConfigured() && (await sendViaResend(to, subject, html, opts?.from, opts?.attachments, opts?.cc));
   if (ok) {
     console.log(`[Email] Sent (Resend): "${subject}" → ${to}`);
   } else {
     provider = "smtp";
-    const r = await smtpSend(to, subject, html, opts?.from, opts?.attachments);
+    const r = await smtpSend(to, subject, html, opts?.from, opts?.attachments, opts?.cc);
     ok = r.ok;
     error = r.error || "";
   }
   await recordEmailLog({
-    recipient: to,
+    recipient: to, // kept as a plain address: the email log's "send again" uses it
     subject,
     type: opts?.type,
     provider,
@@ -224,8 +227,8 @@ export function buildGuestEmailHtml(message: string, linkify?: (bodyHtml: string
 }
 
 /** Low-level sender for the queue processor — sends pre-rendered HTML, no auto-logging. */
-export async function sendRawEmail(to: string, subject: string, html: string, from?: string, attachments?: MailAttachment[]): Promise<boolean> {
-  return send(to, subject, html, { skipLog: true, from, attachments });
+export async function sendRawEmail(to: string, subject: string, html: string, from?: string, attachments?: MailAttachment[], cc?: string[]): Promise<boolean> {
+  return send(to, subject, html, { skipLog: true, from, attachments, cc });
 }
 
 export function isResendConfigured(): boolean {
@@ -235,7 +238,7 @@ export function isResendConfigured(): boolean {
 const RESEND_FROM = process.env.RESEND_FROM || FROM_EMAIL;
 
 /** Send one email via the Resend HTTP API. No auto-logging. */
-export async function sendViaResend(to: string, subject: string, html: string, from?: string, attachments?: MailAttachment[]): Promise<boolean> {
+export async function sendViaResend(to: string, subject: string, html: string, from?: string, attachments?: MailAttachment[], cc?: string[]): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return false;
   try {
@@ -244,6 +247,7 @@ export async function sendViaResend(to: string, subject: string, html: string, f
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: from || RESEND_FROM, to, subject, html,
+        ...(cc?.length ? { cc } : {}),
         // Resend expects attachment content base64-encoded.
         ...(attachments?.length
           ? { attachments: attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64") })) }
@@ -708,7 +712,8 @@ export async function sendAdminNewBooking(data: {
   await send(
     adminEmail,
     `New Booking: ${data.confirmationCode} — ${escapeHtml(data.guestName)} (${data.partySize} guests)`,
-    emailLayout(body, data.confirmationCode)
+    emailLayout(body, data.confirmationCode),
+    { cc: await getAlertCc(adminEmail) }
   );
 }
 
@@ -816,7 +821,8 @@ export async function sendAdminNewSetMenuGroup(data: {
   await send(
     adminEmail,
     `New Set Menu Group: ${data.groupCode} — ${escapeHtml(data.organizerName)} (${data.partySize} guests)`,
-    emailLayout(body)
+    emailLayout(body),
+    { cc: await getAlertCc(adminEmail) }
   );
 }
 
@@ -943,7 +949,8 @@ export async function sendAdminNewBuffetBooking(data: {
   await send(
     adminEmail,
     `New Buffet Booking: ${data.bookingCode} — ${escapeHtml(data.name)} (${data.partySize} guests)`,
-    emailLayout(body)
+    emailLayout(body),
+    { cc: await getAlertCc(adminEmail) }
   );
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getAlertCc } from "@/lib/alert-cc";
 import {
   XMAS_NAME, XMAS_DATES_LABEL, XMAS_BRANCHES, XMAS_PRICE, XMAS_MIN_PARTY, XMAS_MAX_PARTY, XMAS_START, XMAS_END,
   XMAS_WINDOW_MIN, XMAS_PATH, ARRIVAL_SLOTS, isArrivalSlot, isXmasBranch, isXmasDate, prettyDate, type XmasBranch,
@@ -21,9 +22,9 @@ function esc(s: string): string {
 }
 
 /** Send via Resend when configured, else SMTP. Reports whether it worked. */
-async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[]): Promise<boolean> {
-  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments))) return true;
-  return sendRawEmail(to, subject, html, undefined, attachments);
+async function deliver(to: string, subject: string, html: string, attachments?: MailAttachment[], cc?: string[]): Promise<boolean> {
+  if (isResendConfigured() && (await sendViaResend(to, subject, html, undefined, attachments, cc))) return true;
+  return sendRawEmail(to, subject, html, undefined, attachments, cc);
 }
 
 /** Cap how long a hung mail server can stall the booking response. */
@@ -170,6 +171,7 @@ export async function POST(req: Request) {
   // Must be awaited: Vercel freezes the function once the response is returned.
   const ev = xmasEvent({ id: booking.id, date, branch, arrivalTime, partySize });
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "bookings@demisrestaurant.co.uk";
+  const adminCc = await getAlertCc(adminEmail);
   const [guestSent, adminSent] = await Promise.all([
     withTimeout(
       deliver(email, `Your ${XMAS_NAME} table is confirmed`, guestEmailHtml({ name, date, branch, partySize, arrivalTime, calendarUrl: googleCalendarUrl(ev) }), [
@@ -177,7 +179,7 @@ export async function POST(req: Request) {
       ])
     ).catch(() => false),
     withTimeout(
-      deliver(adminEmail, `New ${XMAS_NAME} reservation · ${day} · ${site.name} · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, branch, partySize, arrivalTime, heardFrom }))
+      deliver(adminEmail, `New ${XMAS_NAME} reservation · ${day} · ${site.name} · ${name} (party of ${partySize}, ${arrivalTime})`, adminEmailHtml({ name, email, phone, date, branch, partySize, arrivalTime, heardFrom }), undefined, adminCc)
     ).catch(() => false),
   ]);
   if (!guestSent) console.error(`[Christmas Eve] Guest confirmation email FAILED → ${email}`);
