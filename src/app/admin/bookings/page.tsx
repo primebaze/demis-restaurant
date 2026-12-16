@@ -36,6 +36,8 @@ interface BookingRow {
   depositAmountPence: number;
   depositStatus: string;
   addOns: { name: string; pricePence: number }[];
+  preOrder: { name: string; qty: number; pricePence: number; note: string }[];
+  preOrderNote: string;
   createdAt: string;
 }
 
@@ -369,10 +371,26 @@ export default function AdminBookingsPage() {
   }
 
   function extras(b: BookingRow) {
-    if (!b.notes && b.addOns.length === 0) return null;
+    if (!b.notes && b.addOns.length === 0 && !b.preOrder?.length) return null;
     return (
       <div className="space-y-2">
         {b.notes && <Detail label="Notes">{b.notes}</Detail>}
+        {b.preOrder?.length > 0 && (
+          <div>
+            <div className="text-[11px] font-light text-stone-500">
+              Food ordered ahead · £{(b.preOrder.reduce((n, l) => n + l.pricePence * l.qty, 0) / 100).toFixed(2)}, paid on the day
+            </div>
+            <ul className="mt-1 space-y-0.5 text-[13px] text-stone-900">
+              {b.preOrder.map((l, i) => (
+                <li key={i}>
+                  {l.qty} × {l.name}
+                  {l.note && <span className="text-stone-500"> ({l.note})</span>}
+                </li>
+              ))}
+            </ul>
+            {b.preOrderNote && <p className="mt-1 text-[13px] text-ember-700">{b.preOrderNote}</p>}
+          </div>
+        )}
         {b.addOns.length > 0 && (
           <div>
             <div className="text-[11px] font-light text-stone-500">Add-ons</div>
@@ -390,10 +408,12 @@ export default function AdminBookingsPage() {
   }
 
   function notesLine(b: BookingRow) {
+    const food = b.preOrder?.reduce((n, l) => n + l.qty, 0) || 0;
     return (
       <span className={`mt-0.5 flex items-center gap-1.5 text-[13px] ${b.notes ? "text-ember-700" : "font-light text-stone-500"}`}>
         <StickyNote className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
         <span className="truncate">{b.notes || "No requirements"}</span>
+        {food > 0 && <span className="shrink-0"><Tag tone="ok">Food ordered · {food}</Tag></span>}
       </span>
     );
   }
@@ -439,7 +459,7 @@ export default function AdminBookingsPage() {
           {open && (
             <div className="mt-3 border-t border-sand-200 pt-3">
               <div className="grid grid-cols-2 gap-x-4 gap-y-3">{detailItems(b)}</div>
-              {(b.notes || b.addOns.length > 0) && <div className="mt-3">{extras(b)}</div>}
+              {(b.notes || b.addOns.length > 0 || b.preOrder?.length > 0) && <div className="mt-3">{extras(b)}</div>}
               <div className="mt-4 grid grid-cols-2 gap-2">
                 {b.guest.phone ? (
                   <a href={`tel:${b.guest.phone.replace(/\s+/g, "")}`} className={`${callBtnBase} h-11`}>
@@ -807,7 +827,7 @@ export default function AdminBookingsPage() {
                                       </a>
                                     )}
                                   </div>
-                                  {(b.notes || b.addOns.length > 0) && <div className="mt-3 border-t border-sand-200 pt-3">{extras(b)}</div>}
+                                  {(b.notes || b.addOns.length > 0 || b.preOrder?.length > 0) && <div className="mt-3 border-t border-sand-200 pt-3">{extras(b)}</div>}
                                 </div>
                               </td>
                             </tr>

@@ -160,7 +160,10 @@ model Booking {
   depositStatus         String    @default("none") // none, pending, captured, refunded
   stripePaymentIntentId String?
   managementToken       String    @unique // for guest magic link access
-  reminderSent          Boolean   @default(false)
+  reminderSent          Boolean   @default(false) // "getting ready for your booking" email sent (day before)
+  preOrder              Json      @default("[]") // food ordered ahead from the website menu: [{ name, group, qty, pricePence, note }]
+  preOrderNote          String    @default("") // anything else the guest added (allergies, spice level)
+  preOrderAt            DateTime? // when the guest last saved their food order
   acceptedTermsAt       DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt

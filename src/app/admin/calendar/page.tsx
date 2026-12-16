@@ -29,6 +29,7 @@ interface BookingEntry {
   location: string;
   status: string;
   notes: string;
+  foodOrdered?: number;
 }
 
 interface DateEntry {
@@ -174,6 +175,7 @@ export default function CalendarPage() {
                             {b.partySize} guest{b.partySize !== 1 ? "s" : ""}
                           </span>
                           <span>{b.location}</span>
+                          {!!b.foodOrdered && <Tag tone="ok">Food ordered · {b.foodOrdered}</Tag>}
                           <span className="ml-auto text-stone-500">#{b.code}</span>
                         </div>
                         {b.notes && (
