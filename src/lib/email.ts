@@ -126,6 +126,7 @@ async function recordEmailLog(entry: {
   recipient: string;
   subject: string;
   type?: string;
+  provider?: string;
   status: "sent" | "failed";
   error?: string;
   bodyHtml?: string;
@@ -136,6 +137,7 @@ async function recordEmailLog(entry: {
         recipient: entry.recipient,
         subject: entry.subject,
         type: entry.type || "transactional",
+        provider: entry.provider || "smtp",
         status: entry.status,
         error: entry.error || "",
         bodyHtml: entry.bodyHtml || "",
@@ -147,39 +149,66 @@ async function recordEmailLog(entry: {
   }
 }
 
+/** Send one email through our own mail server (SMTP). No logging. */
+async function smtpSend(
+  to: string,
+  subject: string,
+  html: string,
+  from?: string,
+  attachments?: MailAttachment[]
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await transporter.sendMail({
+      from: from || FROM_EMAIL,
+      to,
+      subject,
+      html,
+      ...(attachments?.length
+        ? { attachments: attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) }
+        : {}),
+    });
+    console.log(`[Email] Sent (SMTP): "${subject}" → ${to}`);
+    return { ok: true };
+  } catch (error) {
+    console.error(`[Email] SMTP failed: "${subject}" → ${to}`, error);
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Booking, set menu and buffet emails: Resend first, SMTP only if Resend fails
+ * (the same as the Sunday buffet). skipLog is the raw sender used by the queue
+ * and by "send with SMTP" choices, so it stays SMTP only.
+ */
 async function send(
   to: string,
   subject: string,
   html: string,
   opts?: { type?: string; skipLog?: boolean; from?: string; attachments?: MailAttachment[] }
 ): Promise<boolean> {
-  try {
-    await transporter.sendMail({
-      from: opts?.from || FROM_EMAIL,
-      to,
-      subject,
-      html,
-      ...(opts?.attachments?.length
-        ? { attachments: opts.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) }
-        : {}),
-    });
-    console.log(`[Email] Sent: "${subject}" → ${to}`);
-    if (!opts?.skipLog) await recordEmailLog({ recipient: to, subject, type: opts?.type, status: "sent", bodyHtml: html });
-    return true;
-  } catch (error) {
-    console.error(`[Email] Failed: "${subject}" → ${to}`, error);
-    if (!opts?.skipLog) {
-      await recordEmailLog({
-        recipient: to,
-        subject,
-        type: opts?.type,
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-        bodyHtml: html,
-      });
-    }
-    return false;
+  if (opts?.skipLog) return (await smtpSend(to, subject, html, opts.from, opts.attachments)).ok;
+
+  let provider = "resend";
+  let error = "";
+  let ok = isResendConfigured() && (await sendViaResend(to, subject, html, opts?.from, opts?.attachments));
+  if (ok) {
+    console.log(`[Email] Sent (Resend): "${subject}" → ${to}`);
+  } else {
+    provider = "smtp";
+    const r = await smtpSend(to, subject, html, opts?.from, opts?.attachments);
+    ok = r.ok;
+    error = r.error || "";
   }
+  await recordEmailLog({
+    recipient: to,
+    subject,
+    type: opts?.type,
+    provider,
+    status: ok ? "sent" : "failed",
+    error,
+    bodyHtml: html,
+  });
+  return ok;
 }
 
 /** Build the branded HTML for a plain-text guest message (used for direct + bulk). */
