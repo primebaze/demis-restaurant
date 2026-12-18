@@ -560,22 +560,26 @@ export default function BookingCalendarPage() {
   }
   const others = otherItems();
 
-  // Pinned page head (wide screens): the title, buttons and numbers stay at the top while scrolling.
-  // Once it's pinned it gets the top bar's frosted background (same size, so nothing jumps); its height
-  // feeds the pinned calendar and list header below it (--pin).
-  const pinRef = useRef<HTMLDivElement>(null);
-  const pinMark = useRef<HTMLDivElement>(null);
-  const [stuck, setStuck] = useState(false);
-  const [pinH, setPinH] = useState(0);
+  // Wide screens: the page stays still and the bookings card scrolls inside itself. Its height is
+  // whatever is left of the window below the cards' top edge (at least 420px).
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [listH, setListH] = useState(0);
   useEffect(() => {
-    const mark = pinMark.current;
-    const box = pinRef.current;
-    if (!mark || !box) return;
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < 79), { rootMargin: "-79px 0px 0px 0px" });
-    io.observe(mark);
-    const ro = new ResizeObserver(() => setPinH(Math.round(box.getBoundingClientRect().height)));
-    ro.observe(box);
-    return () => { io.disconnect(); ro.disconnect(); };
+    const grid = gridRef.current;
+    if (!grid) return;
+    const fit = () => {
+      const top = grid.getBoundingClientRect().top + window.scrollY;
+      // Leave the page's bottom padding below the cards, so the page itself doesn't scroll.
+      const main = grid.closest("main");
+      const below = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
+      setListH(Math.max(420, Math.floor(window.innerHeight - top - below)));
+    };
+    fit();
+    // Re-fit when anything above changes size (e.g. the "Email past guests" panel opens) or the window does.
+    const ro = new ResizeObserver(fit);
+    ro.observe(document.body);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
   }, []);
 
   // Pinned list header: the day line and the column headings stay at the top while the list scrolls.
@@ -609,11 +613,6 @@ export default function BookingCalendarPage() {
 
   return (
     <OwnLayout>
-      <div ref={pinMark} aria-hidden="true" />
-      <div
-        ref={pinRef}
-        className={`lg:sticky lg:top-[79px] lg:z-30 lg:-mx-4 lg:flow-root lg:px-4 ${stuck ? "lg:rounded-b-[22px] lg:bg-[rgba(18,13,10,0.55)] lg:backdrop-blur-xl" : ""}`}
-      >
       <PageHead
         title="Booking calendar"
         subtitle="Table bookings, Christmas orders and enquiries, day by day"
@@ -659,7 +658,6 @@ export default function BookingCalendarPage() {
           { label: "No-show rate", value: stats ? stats.noShowRate : "…" },
         ]}
       />
-      </div>
 
       {mailOpen && (
         <Sheet label="Email past guests" className="mb-4 p-5 md:p-6">
@@ -725,11 +723,12 @@ export default function BookingCalendarPage() {
       )}
 
       <div
-        style={{ "--pin": `${pinH}px` } as React.CSSProperties}
-        className="grid items-start gap-4 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]"
+        ref={gridRef}
+        style={{ "--list-h": `${listH}px` } as React.CSSProperties}
+        className="cal-fit grid items-start gap-4 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]"
       >
         {/* Month calendar */}
-        <Sheet label="Booking calendar" className="p-4 md:p-5 lg:sticky lg:top-[calc(79px+var(--pin))] lg:max-h-[calc(100vh-95px-var(--pin))] lg:overflow-y-auto lg:self-start">
+        <Sheet label="Booking calendar" className="p-4 md:p-5 lg:self-start">
           <div className="flex items-start gap-3">
             <div className="min-w-0">
               <h2 className="font-outfit text-xl font-normal tracking-tight">{MONTH_NAMES[calMonth]} {calYear}</h2>
@@ -809,9 +808,10 @@ export default function BookingCalendarPage() {
         {/* Bookings list: a white sheet on iPad landscape and desktop, cards on the photo below that */}
         <section
           aria-label="Bookings"
-          className="min-w-0 lg:rounded-[22px] lg:bg-sand-50 lg:text-stone-900 lg:shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)]"
+          className="min-w-0 lg:h-[var(--list-h)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-[22px] lg:bg-sand-50 lg:text-stone-900 lg:shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)]"
         >
-          <div className="lg:sticky lg:top-[calc(79px+var(--pin))] lg:z-20 lg:rounded-t-[22px] lg:bg-sand-50">
+          {/* Day line and column headings stay at the top of the card while its list scrolls */}
+          <div className="lg:sticky lg:top-0 lg:z-20 lg:bg-sand-50">
           <div className="flex flex-wrap items-center gap-3 pb-3 pt-2 lg:px-5 lg:pt-5">
             <div className="min-w-0">
               <h2 className="font-outfit text-[22px] font-normal tracking-tight text-white lg:text-stone-900 [text-shadow:0_1px_12px_rgba(0,0,0,0.3)] lg:[text-shadow:none]">

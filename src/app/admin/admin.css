@@ -215,3 +215,9 @@ main:has(.own-layout) .shell-sheet { background: transparent; padding: 0; box-sh
   .admin-root textarea,
   .admin-root select { font-size: 16px; }
 }
+
+/* Booking calendar on wide screens: the page stays still and the bookings card scrolls inside
+   itself, so only a small gap is kept under the cards. */
+@media (min-width: 1024px) {
+  .admin-root main:has(.cal-fit) { padding-bottom: 20px; }
+}
