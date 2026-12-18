@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createBooking } from "@/lib/create-booking";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 export const dynamic = "force-dynamic";
@@ -84,14 +85,8 @@ export async function POST(req: Request) {
   const { unauthorized } = await requireAdmin();
   if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // Reuse the public booking API logic but with admin source
-  const body = await req.json();
-
-  const res = await fetch(new URL("/api/bookings", req.url), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...body, source: body.source || "admin" }),
-  });
-
-  return res;
+  // Same logic as website bookings, but the email may be left out (phone bookings).
+  const body = await req.json().catch(() => null);
+  if (!body) return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  return createBooking({ ...body, source: body.source || "admin" }, { admin: true });
 }

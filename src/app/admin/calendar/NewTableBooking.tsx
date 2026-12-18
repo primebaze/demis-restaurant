@@ -44,17 +44,27 @@ export function NewTableBooking({ open, onClose, locations, date, onSaved }: { o
     setError("");
     const slot = slots.find((x) => x.id === f.slot);
     if (!slot) return setError("Choose a time.");
-    if (!f.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) return setError("Add the guest's name and email (the confirmation goes there).");
+    if (!f.name.trim()) return setError("Add the guest's name.");
+    const email = f.email.trim();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError("That email doesn't look right. Fix it or leave it empty.");
+    if (!email && !f.phone.trim()) return setError("Add an email or a phone number, so we can reach the guest.");
     setSaving(true);
     const res = await fetch("/api/admin/bookings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ locationSlug: f.location, timeSlotId: slot.id, date: f.date, time: slot.startTime, partySize: Number(f.partySize) || 1, name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim(), notes: f.notes.trim(), source: "admin" }),
+      body: JSON.stringify({ locationSlug: f.location, timeSlotId: slot.id, date: f.date, time: slot.startTime, partySize: Number(f.partySize) || 1, name: f.name.trim(), email, phone: f.phone.trim(), notes: f.notes.trim(), source: "admin" }),
     });
     const b = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) return setError(b.error || "Couldn't save the booking.");
-    setDone(b.paymentRequired ? `Saved as ${b.booking?.confirmationCode}. A deposit is needed for this party size, so it shows as Awaiting deposit.` : `Saved as ${b.booking?.confirmationCode || "a new booking"}. The guest has been emailed.`);
+    const code = b.booking?.confirmationCode || "a new booking";
+    setDone(
+      b.paymentRequired
+        ? `Saved as ${code}. A deposit is needed for this party size, so it shows as Awaiting deposit.${email ? "" : " With no email, the guest can't pay online, so take the deposit by phone or at the door."}`
+        : email
+          ? `Saved as ${code}. The guest has been emailed.`
+          : `Saved as ${code}. No email was given, so the guest won't get a confirmation. Tell them the details on the phone.`,
+    );
     onSaved();
   }
 
@@ -87,7 +97,7 @@ export function NewTableBooking({ open, onClose, locations, date, onSaved }: { o
       </div>
       <label className={lab}>Name<input className={field} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <label className={lab}>Phone<input className={field} type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
-      <label className={`${lab} sm:col-span-2`}>Email (the confirmation goes here)<input className={field} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      <label className={`${lab} sm:col-span-2`}>Email (optional, the confirmation goes here)<input className={field} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
       <label className={`${lab} sm:col-span-2`}>Notes<textarea rows={2} className={fieldArea} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
       {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
       <div className="flex gap-2 sm:col-span-2">

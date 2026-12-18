@@ -79,7 +79,7 @@ export async function GET(req: Request) {
   const [contacts, guests, buffetGuests] = await Promise.all([
     prisma.mailingContact.findMany({ select: { email: true, name: true } }),
     // The Guests screen's "Send Email" goes to the guest list, not the marketing list.
-    prisma.guest.findMany({ where: { email: { not: "" } }, select: { email: true, name: true } }),
+    prisma.guest.findMany({ where: { AND: [{ email: { not: null } }, { email: { not: "" } }] }, select: { email: true, name: true } }).then((gs) => gs.map((g) => ({ email: g.email as string, name: g.name }))),
     prisma.sundayBuffetBooking.findMany({
       where: { email: { not: "" } },
       select: { email: true, name: true },

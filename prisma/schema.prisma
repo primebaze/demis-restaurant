@@ -88,7 +88,7 @@ model ShootShot {
 model Guest {
   id        String   @id @default(cuid())
   name      String
-  email     String   @unique
+  email     String?  @unique // none for some phone bookings taken in admin
   phone     String?
   tags      String   @default("") // comma-separated: VIP,regular,birthday-april
   notes     String   @default("") // internal staff notes

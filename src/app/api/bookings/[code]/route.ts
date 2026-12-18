@@ -174,7 +174,7 @@ export async function PATCH(
       await prisma.bookingChange.create({
         data: {
           bookingId: booking.id,
-          changedBy: booking.guest.email,
+          changedBy: booking.guest.email || booking.guest.name,
           fieldChanged: change.field,
           oldValue: change.oldVal,
           newValue: change.newVal,
@@ -186,7 +186,7 @@ export async function PATCH(
     if (changes.length > 0) {
       sendBookingModification({
         guestName: updated.guest.name,
-        guestEmail: updated.guest.email,
+        guestEmail: updated.guest.email || "",
         confirmationCode: updated.confirmationCode,
         location: updated.location.name,
         date: updated.date,
@@ -275,7 +275,7 @@ export async function DELETE(
     await prisma.bookingChange.create({
       data: {
         bookingId: booking.id,
-        changedBy: booking.guest.email,
+        changedBy: booking.guest.email || booking.guest.name,
         fieldChanged: "status",
         oldValue: booking.status,
         newValue: "cancelled_guest",
@@ -285,7 +285,7 @@ export async function DELETE(
     // ─── Send cancellation email ───
     sendBookingCancellation({
       guestName: booking.guest.name,
-      guestEmail: booking.guest.email,
+      guestEmail: booking.guest.email || "",
       confirmationCode: booking.confirmationCode,
       location: booking.location.name,
       date: booking.date,

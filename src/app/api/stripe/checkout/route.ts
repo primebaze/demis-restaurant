@@ -97,7 +97,7 @@ export async function POST(req: Request) {
     // ─── Create Checkout Session ───
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
-      customer_email: booking.guest.email,
+      customer_email: booking.guest.email || undefined,
       line_items: lineItems,
       metadata: {
         bookingId: booking.id,

@@ -84,7 +84,7 @@ export async function POST(req: Request) {
         where: { email: { in: emails.slice(i, i + 500), mode: "insensitive" } },
         select: { email: true },
       });
-      for (const f of found) existing.add(f.email.toLowerCase());
+      for (const f of found) if (f.email) existing.add(f.email.toLowerCase());
     }
 
     const fresh = emails.filter((e) => !existing.has(e)).map((e) => byEmail.get(e)!);

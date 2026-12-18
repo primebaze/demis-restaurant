@@ -192,6 +192,8 @@ async function send(
   html: string,
   opts?: { type?: string; skipLog?: boolean; from?: string; attachments?: MailAttachment[]; cc?: string[] }
 ): Promise<boolean> {
+  // A guest with no email (a phone booking taken in admin): nothing to send.
+  if (!to || !to.trim()) return false;
   if (opts?.skipLog) return (await smtpSend(to, subject, html, opts.from, opts.attachments, opts.cc)).ok;
 
   let provider = "resend";
@@ -643,7 +645,7 @@ export async function sendAdminNewBooking(data: {
       ${escapeHtml(data.guestName)}
     </p>
     <p style="margin:2px 0 0; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#999; font-size:12px;">
-      ${escapeHtml(data.guestEmail)}
+      ${data.guestEmail ? escapeHtml(data.guestEmail) : "No email (booked by phone)"}
     </p>
     ${data.guestPhone ? `<p style="margin:2px 0 0; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#999; font-size:12px;">${escapeHtml(data.guestPhone)}</p>` : ""}
 

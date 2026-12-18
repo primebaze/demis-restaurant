@@ -140,7 +140,7 @@ export async function POST(req: Request) {
       await Promise.allSettled([
         sendBookingConfirmation({
           guestName: booking.guest.name,
-          guestEmail: booking.guest.email,
+          guestEmail: booking.guest.email || "",
           confirmationCode: booking.confirmationCode,
           location: booking.location.name,
           locationAddress: booking.location.address,
@@ -159,7 +159,7 @@ export async function POST(req: Request) {
         sendAdminNewBooking({
           confirmationCode: booking.confirmationCode,
           guestName: booking.guest.name,
-          guestEmail: booking.guest.email,
+          guestEmail: booking.guest.email || "",
           guestPhone: booking.guest.phone || undefined,
           location: booking.location.name,
           date: booking.date,

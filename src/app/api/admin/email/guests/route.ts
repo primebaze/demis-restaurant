@@ -33,10 +33,10 @@ export async function POST(req: Request) {
     buildGuestEmailHtml(personalize(message.trim(), name), (html) => linkGuestBody(html, to, clickCampaign));
 
   if (all) {
-    const guests = await prisma.guest.findMany({
-      where: { email: { not: "" } },
+    const guests = (await prisma.guest.findMany({
+      where: { AND: [{ email: { not: null } }, { email: { not: "" } }] },
       select: { email: true, name: true },
-    });
+    })).map((g) => ({ email: g.email as string, name: g.name }));
 
     if (guests.length === 0)
       return NextResponse.json({ error: "No guests with email addresses found" }, { status: 400 });
