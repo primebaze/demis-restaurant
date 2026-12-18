@@ -210,6 +210,8 @@ export default function AdminDashboard() {
                         <span className="flex items-center gap-2">
                           <span className="truncate">{b.guest}</span>
                           <span className={gtag}>{b.type}</span>
+                          {b.status === "completed" && <span className={`${gtag} border-emerald-300/40 bg-emerald-400/25 text-emerald-50`}>Completed</span>}
+                          {b.status === "no_show" && <span className={`${gtag} border-red-300/40 bg-red-400/25 text-red-50`}>No-show</span>}
                         </span>
                         <span className={`mt-0.5 flex items-start gap-1.5 text-xs font-light ${b.notes ? "text-honey-200" : "text-white/60"}`}>
                           <StickyNote className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />

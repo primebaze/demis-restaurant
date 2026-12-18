@@ -65,13 +65,14 @@ export async function GET(req: Request) {
   // Buffet is wrapped defensively: if the table isn't migrated yet it must not break the dashboard.
   async function buildDayRows(date: string): Promise<TodayRow[]> {
     const [websiteBookings, setMenu, buffet, xmasEve, bulk] = await Promise.all([
+      // Completed and no-show bookings stay on the day (marked), only cancelled ones drop off.
       prisma.booking.findMany({
-        where: { date, status: { in: ["confirmed", "modified", "pending_payment"] } },
+        where: { date, status: { in: ["confirmed", "modified", "pending_payment", "completed", "no_show"] } },
         include: { location: true, guest: true, timeSlot: true },
         orderBy: { time: "asc" },
       }),
       prisma.setMenuGroup.findMany({
-        where: { date, status: "active" },
+        where: { date, status: { in: ["active", "completed"] } },
         include: { selections: true },
       }),
       prisma.buffetBooking
@@ -111,7 +112,7 @@ export async function GET(req: Request) {
       time: "",
       slot: "All day",
       partySize: g.selections.length || g.partySize,
-      status: "confirmed",
+      status: g.status === "completed" ? "completed" : "confirmed",
       notes: g.notes || "",
       type: "Set Menu",
       sortKey: "99:98",
@@ -185,8 +186,10 @@ export async function GET(req: Request) {
   // Selected-day rows for the table; actual-today rows for the stat cards.
   const targetRows = await buildDayRows(targetDate);
   const actualTodayRows = targetDate === today ? targetRows : await buildDayRows(today);
-  const targetCovers = targetRows.reduce((sum, b) => sum + b.partySize, 0);
-  const todayCovers = actualTodayRows.reduce((sum, b) => sum + b.partySize, 0);
+  // Counts leave out no-shows (they didn't come); completed ones still count.
+  const came = (b: TodayRow) => b.status !== "no_show";
+  const targetCovers = targetRows.filter(came).reduce((sum, b) => sum + b.partySize, 0);
+  const todayCovers = actualTodayRows.filter(came).reduce((sum, b) => sum + b.partySize, 0);
 
   // Stats for last 30 days
   const thirtyDaysAgoStr = shiftDate(today, -30);
@@ -216,11 +219,11 @@ export async function GET(req: Request) {
     prisma.booking.count({
       where: {
         date: { gte: today, lte: sevenDaysStr },
-        status: { in: ["confirmed", "modified", "pending_payment"] },
+        status: { in: ["confirmed", "modified", "pending_payment", "completed"] },
       },
     }),
     prisma.setMenuGroup.count({
-      where: { date: { gte: today, lte: sevenDaysStr }, status: "active" },
+      where: { date: { gte: today, lte: sevenDaysStr }, status: { in: ["active", "completed"] } },
     }),
     prisma.buffetBooking
       .count({ where: { date: { gte: today, lte: sevenDaysStr }, status: "confirmed" } })
@@ -277,10 +280,10 @@ export async function GET(req: Request) {
         ...(r.packages ? { packages: r.packages } : {}),
       })),
       totalCovers: targetCovers,
-      totalBookings: targetRows.length,
+      totalBookings: targetRows.filter(came).length,
     },
     stats: {
-      todayBookings: actualTodayRows.length,
+      todayBookings: actualTodayRows.filter(came).length,
       todayCovers,
       totalBookings30d,
       confirmedBookings30d,
