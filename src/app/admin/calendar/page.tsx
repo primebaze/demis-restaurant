@@ -560,6 +560,28 @@ export default function BookingCalendarPage() {
   }
   const others = otherItems();
 
+  // Pinned list header: the day line and the column headings stay at the top while the list scrolls.
+  // The table may scroll sideways on narrower screens, so the headings are a copy kept in line with
+  // the real (see-through) table headings: same widths, same sideways scroll.
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [colW, setColW] = useState<number[]>([]);
+  const [tableW, setTableW] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
+  useEffect(() => {
+    const t = tableRef.current;
+    if (!t) return;
+    const measure = () => {
+      const w = Array.from(t.querySelectorAll("thead th")).map((th) => Math.round((th as HTMLElement).getBoundingClientRect().width * 10) / 10);
+      setColW((old) => (old.join() === w.join() ? old : w));
+      setTableW(Math.round(t.getBoundingClientRect().width * 10) / 10);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(t);
+    return () => ro.disconnect();
+  });
+  const colLabels = [...(mode === "all" ? ["Date"] : []), "Time", "Guest and requirements", "Location", "Party", "Status", ""];
+
   const listTitle = mode === "day" ? (selectedDay === today ? `Today, ${dayLabel(selectedDay)}` : dayLabel(selectedDay)) : "All bookings";
   const listSub =
     mode === "day"
@@ -762,6 +784,7 @@ export default function BookingCalendarPage() {
           aria-label="Bookings"
           className="min-w-0 lg:rounded-[22px] lg:bg-sand-50 lg:text-stone-900 lg:shadow-[0_20px_50px_-30px_rgba(0,0,0,0.6)]"
         >
+          <div className="lg:sticky lg:top-[79px] lg:z-20 lg:rounded-t-[22px] lg:bg-sand-50">
           <div className="flex flex-wrap items-center gap-3 pb-3 pt-2 lg:px-5 lg:pt-5">
             <div className="min-w-0">
               <h2 className="font-outfit text-[22px] font-normal tracking-tight text-white lg:text-stone-900 [text-shadow:0_1px_12px_rgba(0,0,0,0.3)] lg:[text-shadow:none]">
@@ -796,6 +819,18 @@ export default function BookingCalendarPage() {
                 ))}
               </select>
             </div>
+          </div>
+          {!loading && bookings.length > 0 && colW.length === colLabels.length && (
+            <div aria-hidden="true" className="hidden overflow-hidden lg:block">
+              <div className="flex" style={{ width: tableW, transform: `translateX(${-scrollX}px)` }}>
+                {colLabels.map((l, i) => (
+                  <div key={i} style={{ width: colW[i] }} className={`shrink-0 whitespace-nowrap pb-2.5 pt-1 text-xs font-normal text-stone-500 ${i === 0 ? "pl-5 pr-3.5" : i === colLabels.length - 1 ? "pl-3.5 pr-5" : "px-3.5"}`}>
+                    {l}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           </div>
 
           {(mode === "all" || hasFilters) && (
@@ -851,9 +886,10 @@ export default function BookingCalendarPage() {
           ) : (
             <>
               {/* Table: iPad landscape and desktop */}
-              <div className={`hidden lg:block ${tableWrap}`}>
-                <table className={`${table} [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5`}>
-                  <thead>
+              <div className={`hidden lg:block ${tableWrap}`} onScroll={(e) => setScrollX(e.currentTarget.scrollLeft)}>
+                <table ref={tableRef} className={`${table} [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5`}>
+                  {/* Real headings (for screen readers and column widths); the visible copy is pinned above */}
+                  <thead className="opacity-0 [&_th]:!py-0 [&_th]:!leading-[0]">
                     <tr>
                       {mode === "all" && <th>Date</th>}
                       <th>Time</th>
