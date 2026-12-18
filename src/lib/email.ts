@@ -997,7 +997,8 @@ export async function sendAdminNewEnquiry(e: {
     ${e.note ? enqP(escapeHtml(e.note), "color:#555; font-size:14px; margin-top:16px;") : ""}
     ${enqButton}
   `;
-  await send(adminEmail, `New enquiry: ${kind}, ${e.name} (${formatDate(e.date)})`, emailLayout(body), { type: "enquiry" });
+  // Same people as new booking alerts: the admin address, plus active managers from the clock-in app.
+  await send(adminEmail, `New enquiry: ${kind}, ${e.name} (${formatDate(e.date)})`, emailLayout(body), { type: "enquiry", cc: await getAlertCc(adminEmail) });
 }
 
 /** The daily nudge: every enquiry still waiting for a follow-up, oldest first. */
@@ -1021,7 +1022,7 @@ export async function sendAdminEnquiryNudge(list: { kind: string; branch: string
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;">${rows}</table>
     ${enqButton}
   `;
-  return send(adminEmail, `${list.length} enquir${list.length === 1 ? "y" : "ies"} to follow up`, emailLayout(body), { type: "enquiry" });
+  return send(adminEmail, `${list.length} enquir${list.length === 1 ? "y" : "ies"} to follow up`, emailLayout(body), { type: "enquiry", cc: await getAlertCc(adminEmail) });
 }
 
 export async function sendBuffetGuestConfirmation(data: {
