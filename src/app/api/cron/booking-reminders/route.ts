@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendBookingReminder } from "@/lib/email";
+import { runEnquiryDaily } from "@/lib/enquiries-server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -13,7 +14,7 @@ function londonTomorrow(now = new Date()): string {
 }
 
 /**
- * GET /api/cron/booking-reminders — once a day at 10:00 UTC (vercel.json: 10am in winter, 11am in summer). Sends the "getting ready for your
+ * GET /api/cron/booking-reminders — once a day (also runs the daily enquiry nudge) at 10:00 UTC (vercel.json: 10am in winter, 11am in summer). Sends the "getting ready for your
  * visit" email to every table booking for tomorrow that hasn't had one: booking details and the menu link.
  * Protected by CRON_SECRET (Vercel sends it as a Bearer token). Safe to run twice: each booking
  * is marked as sent, so nobody gets it twice.
@@ -58,5 +59,8 @@ export async function GET(req: Request) {
     } else failed++;
   }
 
-  return NextResponse.json({ date, found: bookings.length, sent, failed, skipped });
+  // Same morning run: close enquiries whose date has passed and email the admin address what's still open.
+  const enquiries = await runEnquiryDaily().catch((e) => ({ error: String(e) }));
+
+  return NextResponse.json({ date, found: bookings.length, sent, failed, skipped, enquiries });
 }

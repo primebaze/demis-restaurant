@@ -709,7 +709,7 @@ export async function sendAdminNewBooking(data: {
 
     <!-- Admin link -->
     <p style="margin:28px 0 0; text-align:center;">
-      <a href="${SITE_URL}/admin/bookings" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; display:inline-block; background-color:#e8cc9c; color:#1a1a1a; text-decoration:none; font-weight:600; font-size:13px; padding:12px 32px; border-radius:6px;">
+      <a href="${SITE_URL}/admin/calendar" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; display:inline-block; background-color:#e8cc9c; color:#1a1a1a; text-decoration:none; font-weight:600; font-size:13px; padding:12px 32px; border-radius:6px;">
         View in Admin
       </a>
     </p>
@@ -961,6 +961,67 @@ export async function sendAdminNewBuffetBooking(data: {
 }
 
 // ─── GUEST: BUFFET BOOKING CONFIRMATION ───
+
+// ─── ENQUIRIES (admin only; the guest is never emailed about an enquiry) ───
+
+const ENQ_KIND: Record<string, string> = {
+  table: "Table booking", feast: "Sunday Feast", sunday_buffet: "Sunday Buffet", christmas_eve: "Christmas Eve",
+  bulk: "Christmas order", set_menu: "Set Menu", group_buffet: "Group Buffet", other: "Other",
+};
+const enqBranch = (b: string) => (b === "streatham" ? "Streatham Hill" : "Cricklewood");
+const enqP = (text: string, style = "color:#333; font-size:15px;") =>
+  `<p style="margin:4px 0 0; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; ${style}">${text}</p>`;
+const enqButton = `
+    <p style="margin:28px 0 0; text-align:center;">
+      <a href="${SITE_URL}/admin/enquiries" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; display:inline-block; background-color:#e8cc9c; color:#1a1a1a; text-decoration:none; font-weight:600; font-size:13px; padding:12px 32px; border-radius:6px;">
+        Open enquiries
+      </a>
+    </p>`;
+
+/** Sent to the admin address as soon as an enquiry is saved. */
+export async function sendAdminNewEnquiry(e: {
+  kind: string; via: string; branch: string; date: string; timeText: string; partySize: number;
+  name: string; phone: string; email: string; note: string; createdBy: string;
+}) {
+  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "admin@demisrestaurant.co.uk";
+  const kind = ENQ_KIND[e.kind] || "Other";
+  const body = `
+    <h2 style="margin:0 0 6px; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:18px; font-weight:700; color:#333;">New enquiry to follow up</h2>
+    ${enqP(`${escapeHtml(kind)} &middot; taken by ${escapeHtml(e.createdBy || "admin")}`, "color:#666; font-size:13px;")}
+    <p style="margin:20px 0 0; text-align:center; font-family:'Georgia','Times New Roman',serif; color:#333; font-size:16px;">${escapeHtml(e.name)}</p>
+    ${e.phone ? enqP(escapeHtml(e.phone), "color:#999; font-size:12px;") : ""}
+    ${e.email ? enqP(escapeHtml(e.email), "color:#999; font-size:12px;") : ""}
+    <p style="margin:20px 0 0; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#333; font-size:16px; font-weight:700;">${formatDate(e.date)}${e.timeText ? ` &middot; ${escapeHtml(e.timeText)}` : ""}</p>
+    ${enqP(`<b>${e.partySize} ${e.kind === "bulk" ? "people" : e.partySize === 1 ? "guest" : "guests"} &middot; ${enqBranch(e.branch)}</b>`)}
+    ${e.note ? enqP(escapeHtml(e.note), "color:#555; font-size:14px; margin-top:16px;") : ""}
+    ${enqButton}
+  `;
+  await send(adminEmail, `New enquiry: ${kind}, ${e.name} (${formatDate(e.date)})`, emailLayout(body), { type: "enquiry" });
+}
+
+/** The daily nudge: every enquiry still waiting for a follow-up, oldest first. */
+export async function sendAdminEnquiryNudge(list: { kind: string; branch: string; date: string; timeText: string; partySize: number; name: string; phone: string; waitingDays: number }[]) {
+  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || "admin@demisrestaurant.co.uk";
+  const rows = list
+    .map(
+      (e) => `
+      <tr>
+        <td style="padding:10px 0; border-top:1px solid #eee; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:14px; color:#333;">
+          <b>${escapeHtml(e.name)}</b>${e.phone ? ` &middot; ${escapeHtml(e.phone)}` : ""}<br/>
+          <span style="color:#666; font-size:13px;">${escapeHtml(ENQ_KIND[e.kind] || "Other")} &middot; ${formatDate(e.date)}${e.timeText ? `, ${escapeHtml(e.timeText)}` : ""} &middot; ${e.partySize} &middot; ${enqBranch(e.branch)}</span><br/>
+          <span style="color:#a15c00; font-size:12px;">${e.waitingDays <= 0 ? "Added today" : `Waiting ${e.waitingDays} day${e.waitingDays === 1 ? "" : "s"}`}</span>
+        </td>
+      </tr>`,
+    )
+    .join("");
+  const body = `
+    <h2 style="margin:0 0 6px; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:18px; font-weight:700; color:#333;">${list.length} enquir${list.length === 1 ? "y" : "ies"} to follow up</h2>
+    ${enqP("Confirm them, or mark them as not going ahead.", "color:#666; font-size:13px;")}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;">${rows}</table>
+    ${enqButton}
+  `;
+  return send(adminEmail, `${list.length} enquir${list.length === 1 ? "y" : "ies"} to follow up`, emailLayout(body), { type: "enquiry" });
+}
 
 export async function sendBuffetGuestConfirmation(data: {
   name: string;

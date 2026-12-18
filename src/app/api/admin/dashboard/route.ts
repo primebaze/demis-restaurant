@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
-import { DOOR_LOCATIONS } from "@/lib/door";
-import { listDay } from "@/lib/door-service";
+import { closePastEnquiries, toRow } from "@/lib/enquiries-server";
 import { upcomingSunday, BUFFET_LOCATION, BUFFET_START, BUFFET_END } from "@/lib/sunday-buffet";
 import { upcomingFeastDate, BRUNCH_LOCATION, BRUNCH_START, BRUNCH_END } from "@/lib/saturday-brunch";
 export const dynamic = "force-dynamic";
@@ -232,13 +231,13 @@ export async function GET(req: Request) {
   // Total guests
   const totalGuests = await prisma.guest.count();
 
-  // Dine-in today: guests dining per branch, logged on the door tablets.
-  const dineIn = await Promise.all(
-    DOOR_LOCATIONS.map(async (l) => {
-      const day = await listDay(l.slug, null);
-      return { slug: l.slug, name: l.name, covers: day.totals.diningCovers, tables: day.totals.diningParties };
-    })
-  );
+  // Enquiries still waiting for a follow-up, oldest first (past ones close themselves first).
+  await closePastEnquiries().catch(() => 0);
+  const [openEnquiries, enquiryCount] = await Promise.all([
+    prisma.enquiry.findMany({ where: { status: "open" }, orderBy: { createdAt: "asc" }, take: 4 }).catch(() => []),
+    prisma.enquiry.count({ where: { status: "open" } }).catch(() => 0),
+  ]);
+  const enquiries = { count: enquiryCount, items: openEnquiries.map(toRow) };
 
   // This Sunday's experiences: bookings and people, cancelled left out.
   const feastDate = upcomingFeastDate();
@@ -293,7 +292,7 @@ export async function GET(req: Request) {
       totalGuests,
     },
     serviceDate: today,
-    dineIn,
+    enquiries,
     events,
   });
 }

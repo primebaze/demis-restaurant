@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useEnquiryPrefill } from "../enquiries/useEnquiry";
 import { CalendarX, Check, ChevronLeft, ChevronRight, CircleCheck, MapPin, Plus, Trash2, Undo2, Users, X } from "lucide-react";
 import { Empty, OwnLayout, PageHead, Sheet, SheetFooter, SheetTitle, Tag, btn, field, fieldArea, statusLabel, statusTone, table, tableWrap, DateField } from "@/components/admin/ui";
 
@@ -54,6 +55,15 @@ export default function AdminBuffetPage() {
   const [formError, setFormError] = useState("");
   const [creating, setCreating] = useState(false);
   const [success, setSuccess] = useState("");
+  const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+
+  // Opened from an enquiry: open the form filled in with what the guest asked for.
+  useEffect(() => {
+    if (!enquiry) return;
+    const hm = /^\d{2}:\d{2}$/.test(enquiry.timeText) ? enquiry.timeText : "";
+    setForm({ name: enquiry.name, email: enquiry.email, phone: enquiry.phone, partySize: String(enquiry.partySize), date: enquiry.date, time: hm, locationSlug: enquiry.branch || "cricklewood", notes: notesText });
+    setShowForm(true);
+  }, [enquiry, notesText]);
 
   const fetchBookings = useCallback(async () => {
     setLoading(true);
@@ -89,6 +99,7 @@ export default function AdminBuffetPage() {
         setFormError(data.error || "Failed to create booking");
       } else {
         setSuccess(`Buffet booking ${data.booking.bookingCode} created`);
+        if (data.booking?.bookingCode) markConfirmed(data.booking.bookingCode);
         setForm({ name: "", email: "", phone: "", partySize: "", date: "", time: "", locationSlug: "cricklewood", notes: "" });
         setShowForm(false);
         setPage(1);

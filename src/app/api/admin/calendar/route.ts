@@ -55,12 +55,16 @@ export async function GET(req: Request) {
   // Christmas Eve Set Menu tables and Christmas bulk orders sit on the same calendar.
   // Wrapped so a table that isn't in the database yet can't break the calendar.
   const branchWhere = locationSlug ? { branch: locationSlug } : {};
-  const [xmas, bulk] = await Promise.all([
+  const [xmas, bulk, enq] = await Promise.all([
     prisma.christmasEveBooking
       .findMany({ where: { date: { gte: startDate, lte: endDate }, status: { not: "cancelled" }, ...branchWhere }, orderBy: [{ date: "asc" }, { arrivalTime: "asc" }] })
       .catch(() => []),
     prisma.bulkOrder
       .findMany({ where: { date: { gte: startDate, lte: endDate }, status: { in: ["new", "cooking", "ready", "done"] }, ...branchWhere }, orderBy: [{ date: "asc" }, { windowStart: "asc" }] })
+      .catch(() => []),
+    // Open enquiries: shown on their day, but they hold no table and don't count as bookings.
+    prisma.enquiry
+      .findMany({ where: { date: { gte: startDate, lte: endDate }, status: "open", ...branchWhere }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] })
       .catch(() => []),
   ]);
   const BRANCH: Record<string, string> = { cricklewood: "Cricklewood", streatham: "Streatham Hill" };
@@ -71,7 +75,7 @@ export async function GET(req: Request) {
     if (!byDate[b.date]) byDate[b.date] = [];
     byDate[b.date].push(b);
   }
-  const allDates = Array.from(new Set([...Object.keys(byDate), ...xmas.map((x) => x.date), ...bulk.map((o) => o.date)])).sort();
+  const allDates = Array.from(new Set([...Object.keys(byDate), ...xmas.map((x) => x.date), ...bulk.map((o) => o.date), ...enq.map((e) => e.date)])).sort();
 
   // Summary per date. Cancelled table bookings are listed but get no dot and don't count.
   // Dots: "active" (still to happen), "done" (completed, green), "missed" (no-show).
@@ -81,6 +85,7 @@ export async function GET(req: Request) {
     const items = all.filter((b) => !b.status.startsWith("cancelled"));
     const eve = xmas.filter((x) => x.date === date);
     const orders = bulk.filter((o) => o.date === date);
+    const enquiries = enq.filter((e) => e.date === date);
     const kind = (st: string) => (st === "completed" ? "done" : st === "no_show" ? "missed" : "active");
     const order = { active: 0, done: 1, missed: 2 } as const;
     const dots = [
@@ -88,10 +93,14 @@ export async function GET(req: Request) {
       ...eve.map(() => "active" as const),
       ...orders.map((o) => (o.status === "done" ? "done" : "active") as "done" | "active"),
     ].sort((a, b) => order[a] - order[b]);
+    // Enquiry dots go last, so a busy day still shows its bookings first.
+    const allDots = [...dots, ...enquiries.map(() => "enquiry" as const)];
     return {
     date,
     count: items.length + eve.length + orders.length,
-    dots,
+    dots: allDots,
+    enquiryCount: enquiries.length,
+    enquiries: enquiries.map((e) => ({ id: e.id, name: e.name, kind: e.kind, timeText: e.timeText, partySize: e.partySize, branch: e.branch })),
     tableCount: items.length,
     totalCovers: items.filter((b) => b.status !== "no_show").reduce((sum, b) => sum + b.partySize, 0) + eve.reduce((sum, b) => sum + b.partySize, 0),
     christmasEve: eve.map((x) => ({ id: x.id, guest: x.name, partySize: x.partySize, time: x.arrivalTime, location: BRANCH[x.branch] || x.branch, status: x.status })),

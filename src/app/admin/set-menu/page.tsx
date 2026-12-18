@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState, useCallback } from "react";
+import { useEnquiryPrefill } from "../enquiries/useEnquiry";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Link as LinkIcon, ListFilter, Plus, TriangleAlert, X } from "lucide-react";
 import { Empty, OwnLayout, PageHead, Sheet, SheetFooter, SheetTitle, Tag, btn, field, fieldArea, table, tableWrap, DateField } from "@/components/admin/ui";
 
@@ -71,6 +72,14 @@ export default function AdminSetMenuPage() {
   const [formError, setFormError] = useState("");
   const [creating, setCreating] = useState(false);
   const [newGroupResult, setNewGroupResult] = useState<{ groupCode: string; guestSelectionUrl: string } | null>(null);
+  const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+
+  // Opened from an enquiry: open the form filled in with what the organiser asked for.
+  useEffect(() => {
+    if (!enquiry) return;
+    setForm({ organizerName: enquiry.name, organizerEmail: enquiry.email, organizerPhone: enquiry.phone, date: enquiry.date, partySize: String(enquiry.partySize), locationSlug: enquiry.branch || "cricklewood", notes: notesText });
+    setShowForm(true);
+  }, [enquiry, notesText]);
 
   const fetchGroups = useCallback(async () => {
     setLoading(true);
@@ -108,6 +117,7 @@ export default function AdminSetMenuPage() {
         setFormError(data.error || "Failed to create group");
       } else {
         setNewGroupResult({ groupCode: data.group.groupCode, guestSelectionUrl: data.guestSelectionUrl });
+        if (data.group?.groupCode) markConfirmed(data.group.groupCode);
         setForm({ organizerName: "", organizerEmail: "", organizerPhone: "", date: "", partySize: "", locationSlug: "cricklewood", notes: "" });
         fetchGroups();
       }

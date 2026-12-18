@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  CalendarCheck, CalendarDays, ChefHat, ClipboardCheck, Clock, DoorOpen, Drumstick, LayoutGrid,
+  CalendarDays, ChefHat, ClipboardCheck, Clock, PhoneIncoming, Drumstick, LayoutGrid,
   Gift, LogOut, Menu, MailCheck, Megaphone, MousePointerClick, Settings2, ShoppingBag, Soup, Users, UtensilsCrossed, Video, ArrowUpRight,
   type LucideIcon,
 } from "lucide-react";
@@ -16,7 +16,6 @@ type Item = { href: string; label: string; icon: LucideIcon; external?: boolean 
 const TOP: Item[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutGrid },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/admin/bookings", label: "Table bookings", icon: CalendarCheck },
   { href: "/admin/set-menu", label: "Set Menu", icon: UtensilsCrossed },
   { href: "/admin/buffet", label: "Buffet", icon: ChefHat },
   { href: "/admin/sunday-buffet", label: "Sunday Buffet", icon: Soup },
@@ -29,9 +28,9 @@ const TOP: Item[] = [
   { href: "/admin/settings", label: "Settings", icon: Settings2 },
 ];
 
-// Left column: the door and day-of tools.
+// Left column: enquiries and day-of tools.
 const SIDE: Item[] = [
-  { href: "/admin/door/cricklewood", label: "Door", icon: DoorOpen },
+  { href: "/admin/enquiries", label: "Enquiries", icon: PhoneIncoming },
   { href: "/admin/checkins", label: "Check-ins", icon: ClipboardCheck },
   // Weekly Plans (/admin/shoot-plans, icon Clapperboard) is hidden from the menu; the page still works by its link.
   { href: "https://meeting.demisrestaurant.co.uk", label: "Meetings", icon: Video, external: true },
@@ -40,21 +39,14 @@ const SIDE: Item[] = [
 // Bottom bar on iPad portrait and phones.
 const TABS: Item[] = [
   { href: "/admin", label: "Home", icon: LayoutGrid },
-  { href: "/admin/bookings", label: "Bookings", icon: CalendarCheck },
+  { href: "/admin/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/admin/saturday-brunch", label: "Feast", icon: Drumstick },
   { href: "/admin/sunday-buffet", label: "Buffet", icon: Soup },
-  { href: "/admin/door/cricklewood", label: "Door", icon: DoorOpen },
+  { href: "/admin/enquiries", label: "Enquiries", icon: PhoneIncoming },
 ];
 
 // Pages that come as a pair get a switch at the top.
 const SWITCHES: { match: (p: string) => boolean; items: { href: string; label: string }[] }[] = [
-  {
-    match: (p) => p.startsWith("/admin/door/"),
-    items: [
-      { href: "/admin/door/cricklewood", label: "Cricklewood" },
-      { href: "/admin/door/streatham", label: "Streatham Hill" },
-    ],
-  },
   {
     match: (p) => p.startsWith("/admin/checkins") || p.startsWith("/admin/brunch-checkins"),
     items: [
@@ -69,7 +61,6 @@ const OWN_LAYOUT = ["/admin"];
 
 // Titles shown on the photo above each page's sheet.
 const TITLES: { match: (p: string) => boolean; title: string; subtitle?: string }[] = [
-  { match: (p) => p.startsWith("/admin/bookings"), title: "Table bookings", subtitle: "Website bookings for Cricklewood and Streatham Hill" },
   { match: (p) => p.startsWith("/admin/calendar"), title: "Booking calendar", subtitle: "Every booking, day by day" },
   { match: (p) => p.startsWith("/admin/set-menu"), title: "Set Menu", subtitle: "Groups where each guest picks their own courses" },
   { match: (p) => p === "/admin/buffet" || p.startsWith("/admin/buffet/"), title: "Buffet bookings", subtitle: "Group buffets at Cricklewood and Streatham Hill" },
@@ -85,13 +76,12 @@ const TITLES: { match: (p: string) => boolean; title: string; subtitle?: string 
   { match: (p) => p.startsWith("/admin/link-clicks"), title: "Link Clicks" },
   { match: (p) => p.startsWith("/admin/settings"), title: "Settings", subtitle: "Booking rules, time slots, add-ons, blackout dates and your password" },
   { match: (p) => p.startsWith("/admin/reviews"), title: "Reviews" },
-  { match: (p) => p.startsWith("/admin/door/"), title: "Door", subtitle: "Who came through the door, from the door tablets" },
+  { match: (p) => p.startsWith("/admin/enquiries"), title: "Enquiries", subtitle: "Bookings asked for by phone or message, waiting for a follow-up" },
   { match: (p) => p.startsWith("/admin/shoot-plans"), title: "Weekly Plans", subtitle: "The food, people and moments to capture each week" },
 ];
 
 function isActive(pathname: string, href: string) {
   if (href === "/admin") return pathname === "/admin";
-  if (href.startsWith("/admin/door/")) return pathname.startsWith("/admin/door/");
   if (href === "/admin/checkins") return pathname.startsWith("/admin/checkins") || pathname.startsWith("/admin/brunch-checkins");
   return pathname.startsWith(href);
 }
@@ -362,7 +352,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       {/* More: slides up like an app on iPad portrait and phones */}
       <BottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
         <div className="rounded-[22px] bg-sand-50 px-2 py-1">
-              {[...moreItems, { href: "/admin/email-logs", label: "Email Logs", icon: MailCheck }, { href: "/admin/door/cricklewood", label: "Door", icon: DoorOpen }]
+              {[...moreItems, { href: "/admin/email-logs", label: "Email Logs", icon: MailCheck }, { href: "/admin/enquiries", label: "Enquiries", icon: PhoneIncoming }]
                 .filter((v, i, a) => a.findIndex((x) => x.href === v.href) === i)
                 .map((item) => {
                   const Icon = item.icon;

@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Copy, Loader2 } from "lucide-react";
 import { OwnLayout, PageHead, Sheet, SheetTitle, Seg, btn, field, fieldArea, DateField } from "@/components/admin/ui";
 import { money, windowLabel } from "../common";
 import { londonToUtc } from "@/lib/ics";
+import { useEnquiryPrefill } from "../../enquiries/useEnquiry";
 
 type Pkg = { id: string; name: string; serves: string; pricePence: number; active: boolean };
 type Settings = { windows: { start: string; end: string; max: number | null }[]; noticeHours: number; collection: Record<string, boolean>; delivery: { on: boolean }; firstDay: string };
@@ -35,6 +36,13 @@ export default function NewPhoneOrder() {
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ id: string; code: string; payUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+
+  // Opened from an enquiry: fill in who it's for and what they asked.
+  useEffect(() => {
+    if (!enquiry) return;
+    setF((c) => ({ ...c, name: enquiry.name, phone: enquiry.phone, email: enquiry.email, branch: enquiry.branch || c.branch, date: enquiry.date, notes: notesText }));
+  }, [enquiry, notesText]);
 
   useEffect(() => {
     fetch("/api/admin/bulk-orders/settings").then((r) => r.json()).then((b) => {
@@ -98,6 +106,7 @@ export default function NewPhoneOrder() {
     setSaving(false);
     if (!res.ok) return setError(b.error || "Couldn't save the order.");
     setDone(b);
+    if (b.code) markConfirmed(b.code);
   }
 
   if (done) {
@@ -126,7 +135,7 @@ export default function NewPhoneOrder() {
       <Link href="/admin/bulk-orders" className="admin-on-photo mb-3 inline-flex items-center gap-1.5 text-sm font-light text-white/85 hover:text-white">
         <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.6} /> Christmas orders
       </Link>
-      <PageHead title="New phone order" subtitle="For orders taken by phone or in person. Prices come from Packages and settings." />
+      <PageHead title="New phone order" subtitle={enquiry ? `From ${enquiry.name}'s enquiry. Saving it marks the enquiry as confirmed.` : "For orders taken by phone or in person. Prices come from Packages and settings."} />
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-3">

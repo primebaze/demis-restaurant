@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, Mail, Phone, ShoppingBag, StickyNote, Users } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Mail, Phone, ShoppingBag, StickyNote, Users } from "lucide-react";
+import { BRANCH_NAMES, kindLabel, type EnquiryRow } from "@/lib/enquiries";
+import { kindPill } from "@/components/admin/enquiry-colours";
+import { londonToday } from "@/lib/london-time";
 import { PageHead, Tag, btn, statusLabel, statusTone } from "@/components/admin/ui";
 import EmailSuggestions from "@/components/admin/EmailSuggestions";
 
@@ -44,7 +47,7 @@ interface DashboardData {
     totalGuests: number;
   };
   serviceDate?: string;
-  dineIn?: { slug: string; name: string; covers: number; tables: number }[];
+  enquiries?: { count: number; items: EnquiryRow[] };
   events?: { feast: EventDay; buffet: EventDay };
 }
 
@@ -169,7 +172,7 @@ export default function AdminDashboard() {
               >
                 <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </button>
-              <Link href="/admin/bookings" className="ml-1 inline-flex h-9 items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.14] px-3 text-[13px] font-light hover:bg-white/25">
+              <Link href="/admin/calendar" className="ml-1 inline-flex h-9 items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.14] px-3 text-[13px] font-light hover:bg-white/25">
                 See all
                 <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
               </Link>
@@ -275,7 +278,7 @@ export default function AdminDashboard() {
           <div className="mt-3.5 flex h-[50px] items-center rounded-full bg-sand-200 pl-4 pr-1.5">
             <span className="text-sm font-light text-stone-500">Bookings</span>
             <span className="ml-2 text-[21px]">{data.stats.totalBookings30d}</span>
-            <Link href="/admin/bookings" aria-label="Open table bookings" className="ml-auto flex h-[38px] w-[38px] items-center justify-center rounded-full bg-honey-300 text-ink-900 hover:bg-honey-200">
+            <Link href="/admin/calendar" aria-label="Open the booking calendar" className="ml-auto flex h-[38px] w-[38px] items-center justify-center rounded-full bg-honey-300 text-ink-900 hover:bg-honey-200">
               <ArrowUpRight className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </Link>
           </div>
@@ -297,29 +300,34 @@ export default function AdminDashboard() {
           </div>
         </section>
 
-        <section aria-label="Dine-in today, live" className="rounded-[22px] bg-sand-50 p-[18px] text-stone-900 lg:rounded-b-none lg:pb-10">
+        <section aria-label="Enquiries to follow up" className="rounded-[22px] bg-sand-50 p-[18px] text-stone-900 lg:rounded-b-none lg:pb-10">
           <div className="flex items-center gap-2">
-            <h2 className="text-[21px] font-normal tracking-tight">Dine-in</h2>
-            <span className="ml-auto inline-flex h-6 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 text-xs text-emerald-700">
-              <i className="live-dot h-[7px] w-[7px] rounded-full bg-emerald-600" />
-              Live
-            </span>
+            <h2 className="text-[21px] font-normal tracking-tight">Enquiries</h2>
+            {(data.enquiries?.count || 0) > 0 && (
+              <span className="ml-auto inline-flex h-6 items-center rounded-full bg-amber-100 px-2.5 text-xs text-amber-900">{data.enquiries?.count} to follow up</span>
+            )}
           </div>
-          <p className="mt-0.5 mb-3 text-[13px] font-light text-stone-500">Guests dining today, from the door tablets</p>
-          {(data.dineIn || []).map((d) => (
-            <Link key={d.slug} href={`/admin/door/${d.slug}`} className="flex items-end justify-between border-t border-sand-200 py-3.5 hover:opacity-80">
-              <div>
-                <div className="text-[15px]">{d.name}</div>
-                <div className="mt-0.5 text-xs font-light text-stone-500">{d.tables ? `across ${d.tables} ${d.tables === 1 ? "table" : "tables"}` : "Nobody checked in yet"}</div>
-              </div>
-              <div className="text-[40px] font-light leading-none tracking-tight">{d.covers}</div>
-            </Link>
-          ))}
-          {!data.dineIn?.length && (
-            <p className="flex items-center gap-2 border-t border-sand-200 py-4 text-sm text-stone-500">
-              <DoorOpen className="h-4 w-4" strokeWidth={1.5} /> Nothing logged yet today
-            </p>
+          <p className="mt-0.5 mb-3 text-[13px] font-light text-stone-500">Waiting for a follow-up, oldest first</p>
+          {(data.enquiries?.items || []).map((e) => {
+            const waited = Math.round((Date.parse(`${londonToday()}T12:00:00Z`) - Date.parse(`${londonToday(new Date(e.createdAt))}T12:00:00Z`)) / 86400000);
+            const day = new Date(`${e.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+            return (
+              <Link key={e.id} href={`/admin/enquiries?id=${e.id}`} className="flex items-center justify-between gap-3 border-t border-sand-200 py-3 hover:opacity-80">
+                <div className="min-w-0">
+                  <div className="truncate text-[15px]">{e.name}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-light text-stone-500"><span className={kindPill(e.kind)}>{kindLabel(e.kind)}</span> {day} · {e.partySize} {e.kind === "bulk" ? "people" : "guests"} · {BRANCH_NAMES[e.branch] || e.branch}</div>
+                </div>
+                <span className={`inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs ${waited >= 1 ? "bg-amber-100 text-amber-900" : "bg-sand-200 text-stone-700"}`}>{waited <= 0 ? "Added today" : `Waiting ${waited} day${waited === 1 ? "" : "s"}`}</span>
+              </Link>
+            );
+          })}
+          {!data.enquiries?.items?.length && (
+            <p className="border-t border-sand-200 py-4 text-sm font-light text-stone-500">Nothing to follow up.</p>
           )}
+          <div className="flex items-center gap-4 border-t border-sand-200 pt-3 text-sm">
+            <Link href="/admin/enquiries" className="inline-flex items-center gap-1.5 text-stone-700 hover:text-stone-900">All enquiries <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} /></Link>
+            <Link href="/admin/enquiries?new=1" className="ml-auto text-stone-700 underline underline-offset-2 hover:text-stone-900">Add one</Link>
+          </div>
         </section>
 
         {(

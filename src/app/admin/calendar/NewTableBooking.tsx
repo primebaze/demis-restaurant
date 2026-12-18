@@ -9,7 +9,9 @@ type Slot = { id: string; startTime: string; remaining: number; available: boole
  * A table booking taken by phone or at the door, from the calendar's "New" menu.
  * Saved through /api/admin/bookings, the same path as website bookings (emails, deposits).
  */
-export function NewTableBooking({ open, onClose, locations, date, onSaved }: { open: boolean; onClose: () => void; locations: { slug: string; name: string }[]; date: string; onSaved: () => void }) {
+export type TablePrefill = { location: string; date: string; partySize: number; name: string; email: string; phone: string; notes: string };
+
+export function NewTableBooking({ open, onClose, locations, date, onSaved, prefill }: { open: boolean; onClose: () => void; locations: { slug: string; name: string }[]; date: string; onSaved: (code?: string) => void; prefill?: TablePrefill | null }) {
   const [f, setF] = useState({ location: "", date, slot: "", partySize: "2", name: "", email: "", phone: "", notes: "" });
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotMsg, setSlotMsg] = useState("");
@@ -18,12 +20,17 @@ export function NewTableBooking({ open, onClose, locations, date, onSaved }: { o
   const [done, setDone] = useState("");
 
   useEffect(() => {
-    if (open) {
+    if (open && prefill) {
+      // Confirming an enquiry: start from what the guest asked for; staff pick the exact time.
+      setF({ location: prefill.location || locations[0]?.slug || "", date: prefill.date, slot: "", partySize: String(prefill.partySize || 2), name: prefill.name, email: prefill.email, phone: prefill.phone, notes: prefill.notes });
+      setError("");
+      setDone("");
+    } else if (open) {
       setF((c) => ({ ...c, date, location: c.location || locations[0]?.slug || "", slot: "" }));
       setError("");
       setDone("");
     }
-  }, [open, date, locations]);
+  }, [open, date, locations, prefill]);
 
   useEffect(() => {
     if (!open || !f.location || !f.date) return;
@@ -65,7 +72,7 @@ export function NewTableBooking({ open, onClose, locations, date, onSaved }: { o
           ? `Saved as ${code}. The guest has been emailed.`
           : `Saved as ${code}. No email was given, so the guest won't get a confirmation. Tell them the details on the phone.`,
     );
-    onSaved();
+    onSaved(b.booking?.confirmationCode);
   }
 
   const lab = "flex flex-col gap-1.5 text-sm text-stone-600";
