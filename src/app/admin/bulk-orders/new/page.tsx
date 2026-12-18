@@ -7,6 +7,7 @@ import { OwnLayout, PageHead, Sheet, SheetTitle, Seg, btn, field, fieldArea, Dat
 import { money, windowLabel } from "../common";
 import { londonToUtc } from "@/lib/ics";
 import { useEnquiryPrefill } from "../../enquiries/useEnquiry";
+import { useClash } from "@/components/admin/useClash";
 
 type Pkg = { id: string; name: string; serves: string; pricePence: number; active: boolean };
 type Settings = { windows: { start: string; end: string; max: number | null }[]; noticeHours: number; collection: Record<string, boolean>; delivery: { on: boolean }; firstDay: string };
@@ -37,6 +38,7 @@ export default function NewPhoneOrder() {
   const [done, setDone] = useState<{ id: string; code: string; payUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+  const clash = useClash({ date: f.date, phone: f.phone, email: f.email, exclude: enquiry?.id });
 
   // Opened from an enquiry: fill in who it's for and what they asked.
   useEffect(() => {
@@ -96,6 +98,7 @@ export default function NewPhoneOrder() {
 
   async function save() {
     setError("");
+    if (!clash.ok) return setError("This guest already has something on this day. Check it, then tick the box to book anyway.");
     setSaving(true);
     const res = await fetch("/api/admin/bulk-orders", {
       method: "POST",
@@ -237,6 +240,7 @@ export default function NewPhoneOrder() {
             <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="h-[18px] w-[18px] accent-stone-900" />
             {payment === "link" ? "Email the customer the payment link" : "Email the customer a confirmation"}
           </label>
+          {clash.box && <div className="mt-3">{clash.box}</div>}
           {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
           <button type="button" onClick={save} disabled={saving || !lines.length} className={`${btn.dark} mt-4 h-[50px] w-full justify-center text-[15px]`}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

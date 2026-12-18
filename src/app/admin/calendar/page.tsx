@@ -430,9 +430,9 @@ export default function BookingCalendarPage() {
 
   function notesLine(b: BookingRow) {
     return (
-      <span className={`mt-0.5 flex items-center gap-1.5 text-[13px] ${b.notes ? "text-ember-700" : "font-light text-stone-500"}`}>
-        <StickyNote className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-        <span className="truncate">{b.notes || "No requirements"}</span>
+      <span className={`mt-0.5 flex items-start gap-1.5 text-[13px] ${b.notes ? "text-ember-700" : "font-light text-stone-500"}`}>
+        <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+        <span className="min-w-0 whitespace-pre-line break-words">{b.notes || "No requirements"}</span>
       </span>
     );
   }

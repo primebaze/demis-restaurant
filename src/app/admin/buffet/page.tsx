@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useEnquiryPrefill } from "../enquiries/useEnquiry";
+import { useClash } from "@/components/admin/useClash";
 import { CalendarX, Check, ChevronLeft, ChevronRight, CircleCheck, MapPin, Plus, Trash2, Undo2, Users, X } from "lucide-react";
 import { Empty, OwnLayout, PageHead, Sheet, SheetFooter, SheetTitle, Tag, btn, field, fieldArea, statusLabel, statusTone, table, tableWrap, DateField } from "@/components/admin/ui";
 
@@ -56,6 +57,7 @@ export default function AdminBuffetPage() {
   const [creating, setCreating] = useState(false);
   const [success, setSuccess] = useState("");
   const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+  const clash = useClash({ date: form.date, phone: form.phone, email: form.email, exclude: enquiry?.id });
 
   // Opened from an enquiry: open the form filled in with what the guest asked for.
   useEffect(() => {
@@ -86,6 +88,7 @@ export default function AdminBuffetPage() {
     if (!form.date) { setFormError("Date is required"); return; }
     if (!form.time) { setFormError("Time is required"); return; }
     if (!form.partySize || parseInt(form.partySize) < 1) { setFormError("Party size must be at least 1"); return; }
+    if (!clash.ok) { setFormError("This guest already has something on this day. Check it, then tick the box to book anyway."); return; }
 
     setCreating(true);
     try {
@@ -377,6 +380,7 @@ export default function AdminBuffetPage() {
               </div>
             </div>
 
+            {clash.box && <div className="mt-3">{clash.box}</div>}
             {formError && (
               <p className="mt-3 rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{formError}</p>
             )}

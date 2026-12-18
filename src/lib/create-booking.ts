@@ -4,6 +4,7 @@ import { blocksSlot } from "@/lib/blackouts";
 import { londonToday, londonHM } from "@/lib/london-time";
 import { generateConfirmationCode, generateManagementToken } from "@/lib/booking-utils";
 import { sendBookingConfirmation, sendAdminNewBooking } from "@/lib/email";
+import { findClashes, clashSummary } from "@/lib/booking-clash";
 
 /** Convert 24h "13:30" to "1:30 PM" */
 function formatTime24(t: string) {
@@ -86,6 +87,13 @@ export async function createBooking(body: any, opts: { admin: boolean }): Promis
     const today = londonToday();
     if (date < today || (date === today && time <= londonHM())) {
       return NextResponse.json({ error: "That time has passed. Please pick a later time or another day." }, { status: 400 });
+    }
+
+    // ─── Date clash (admin only): this guest already has something on this day ───
+    // Admin sees it in the form first; this stops it unless they ticked "book this as well".
+    if (opts.admin && body.allowClash !== true) {
+      const clashes = await findClashes({ date, phone: typeof phone === "string" ? phone : "", email, excludeEnquiryId: typeof body.excludeEnquiryId === "string" ? body.excludeEnquiryId : undefined });
+      if (clashes.length) return NextResponse.json({ error: clashSummary(clashes), clashes }, { status: 409 });
     }
 
     // Get location

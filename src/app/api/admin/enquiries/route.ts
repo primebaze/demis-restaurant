@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
+import { findClashes, clashSummary } from "@/lib/booking-clash";
 import { londonToday } from "@/lib/london-time";
 import { sendAdminNewEnquiry } from "@/lib/email";
 import { ENQUIRY_KIND_VALUES, ENQUIRY_VIA, BRANCH_NAMES } from "@/lib/enquiries";
@@ -54,6 +55,12 @@ export async function POST(req: Request) {
   if (!name) return NextResponse.json({ error: "Add the guest's name." }, { status: 400 });
   if (!phone && !email) return NextResponse.json({ error: "Add a phone number or an email, so we can reach them." }, { status: 400 });
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "That email doesn't look right. Fix it or leave it empty." }, { status: 400 });
+
+  // Date clash: this guest already has a booking or an open enquiry on this day.
+  if (b.allowClash !== true) {
+    const clashes = await findClashes({ date, phone, email });
+    if (clashes.length) return NextResponse.json({ error: clashSummary(clashes), clashes }, { status: 409 });
+  }
 
   const by = admin.name || admin.email || "Admin";
   const e = await prisma.enquiry.create({

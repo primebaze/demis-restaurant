@@ -211,9 +211,9 @@ export default function AdminDashboard() {
                           <span className="truncate">{b.guest}</span>
                           <span className={gtag}>{b.type}</span>
                         </span>
-                        <span className={`mt-0.5 flex items-center gap-1.5 text-xs font-light ${b.notes ? "text-honey-200" : "text-white/60"}`}>
-                          <StickyNote className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                          <span className="truncate">{b.notes || "No requirements"}</span>
+                        <span className={`mt-0.5 flex items-start gap-1.5 text-xs font-light ${b.notes ? "text-honey-200" : "text-white/60"}`}>
+                          <StickyNote className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                          <span className="min-w-0 whitespace-pre-line break-words">{b.notes || "No requirements"}</span>
                         </span>
                       </span>
                       {b.packages ? (

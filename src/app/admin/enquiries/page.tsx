@@ -7,6 +7,7 @@ import { ArrowUpRight, CalendarDays, Clock, MapPin, Mail, Phone, Plus, StickyNot
 import { Avatar, BottomSheet, DateField, Empty, GlassStats, OwnLayout, PageHead, Seg, Sheet, Tag, btn, field, fieldArea } from "@/components/admin/ui";
 import { BRANCH_NAMES, ENQUIRY_KINDS, ENQUIRY_VIA, kindLabel, viaLabel, type EnquiryRow } from "@/lib/enquiries";
 import { kindColour, kindPill } from "@/components/admin/enquiry-colours";
+import { useClash } from "@/components/admin/useClash";
 import { londonToday } from "@/lib/london-time";
 import { NewTableBooking } from "../calendar/NewTableBooking";
 
@@ -161,7 +162,7 @@ export default function EnquiriesPage() {
                         {last && (
                           <p className="mt-1 flex items-start gap-1.5 text-[13px] text-stone-500">
                             <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                            <span className="truncate">{last.text}</span>
+                            <span className="min-w-0 whitespace-pre-line break-words">{last.text}</span>
                           </p>
                         )}
                       </div>
@@ -189,7 +190,7 @@ export default function EnquiriesPage() {
         onClose={() => setTableFor(null)}
         locations={locations}
         date={tableFor?.date || londonToday()}
-        prefill={tableFor ? { location: tableFor.branch, date: tableFor.date, partySize: tableFor.partySize, name: tableFor.name, email: tableFor.email, phone: tableFor.phone, notes: tableFor.notes[0]?.text || "" } : null}
+        prefill={tableFor ? { location: tableFor.branch, date: tableFor.date, partySize: tableFor.partySize, name: tableFor.name, email: tableFor.email, phone: tableFor.phone, notes: tableFor.notes[0]?.text || "", enquiryId: tableFor.id } : null}
         onSaved={async (code) => {
           const e = tableFor;
           setTableFor(null);
@@ -331,6 +332,7 @@ function AddEnquiry({ open, onClose, onSaved }: { open: boolean; onClose: () => 
   const [f, setF] = useState(blank);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const clash = useClash({ date: f.date, phone: f.phone, email: f.email });
 
   useEffect(() => {
     if (open) { setF(blank()); setError(""); }
@@ -341,10 +343,12 @@ function AddEnquiry({ open, onClose, onSaved }: { open: boolean; onClose: () => 
     setError("");
     if (!f.name.trim()) return setError("Add the guest's name.");
     if (!f.phone.trim() && !f.email.trim()) return setError("Add a phone number or an email, so we can reach them.");
+    if (!clash.ok) return setError("This guest already has something on this day. Check it, then tick the box to save anyway.");
     setSaving(true);
-    const res = await fetch("/api/admin/enquiries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, partySize: Number(f.partySize) || 1 }) });
+    const res = await fetch("/api/admin/enquiries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, partySize: Number(f.partySize) || 1, allowClash: clash.allowClash }) });
     const b = await res.json().catch(() => ({}));
     setSaving(false);
+    if (res.status === 409) clash.fromServer(b.clashes);
     if (!res.ok) return setError(b.error || "Couldn't save the enquiry.");
     onSaved(b.enquiry);
   }
@@ -379,6 +383,7 @@ function AddEnquiry({ open, onClose, onSaved }: { open: boolean; onClose: () => 
       <label className={lab}>Phone<input className={field} type="tel" value={f.phone} onChange={(ev) => setF({ ...f, phone: ev.target.value })} /></label>
       <label className={`${lab} sm:col-span-2`}>Email (optional)<input className={field} type="email" value={f.email} onChange={(ev) => setF({ ...f, email: ev.target.value })} /></label>
       <label className={`${lab} sm:col-span-2`}>Notes<textarea rows={2} className={fieldArea} value={f.note} onChange={(ev) => setF({ ...f, note: ev.target.value })} placeholder={bulk ? "What they want to order, when to call back" : "What they asked for, when to call back"} /></label>
+      {clash.box && <div className="sm:col-span-2">{clash.box}</div>}
       <p className="text-[13px] font-light text-stone-500 sm:col-span-2">This doesn&apos;t hold a table and nothing is sent to the guest. The admin email gets an alert straight away.</p>
       {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
       <div className="flex gap-2 sm:col-span-2">

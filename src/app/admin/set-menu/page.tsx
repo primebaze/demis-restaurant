@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState, useCallback } from "react";
 import { useEnquiryPrefill } from "../enquiries/useEnquiry";
+import { useClash } from "@/components/admin/useClash";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Link as LinkIcon, ListFilter, Plus, TriangleAlert, X } from "lucide-react";
 import { Empty, OwnLayout, PageHead, Sheet, SheetFooter, SheetTitle, Tag, btn, field, fieldArea, table, tableWrap, DateField } from "@/components/admin/ui";
 
@@ -73,6 +74,7 @@ export default function AdminSetMenuPage() {
   const [creating, setCreating] = useState(false);
   const [newGroupResult, setNewGroupResult] = useState<{ groupCode: string; guestSelectionUrl: string } | null>(null);
   const { enquiry, markConfirmed, notesText } = useEnquiryPrefill();
+  const clash = useClash({ date: form.date, phone: form.organizerPhone, email: form.organizerEmail, exclude: enquiry?.id });
 
   // Opened from an enquiry: open the form filled in with what the organiser asked for.
   useEffect(() => {
@@ -101,6 +103,7 @@ export default function AdminSetMenuPage() {
     if (!form.organizerName.trim()) { setFormError("Organiser name is required"); return; }
     if (!form.date) { setFormError("Date is required"); return; }
     if (!form.partySize || parseInt(form.partySize) < 1) { setFormError("Party size must be at least 1"); return; }
+    if (!clash.ok) { setFormError("This guest already has something on this day. Check it, then tick the box to book anyway."); return; }
 
     setCreating(true);
     try {
@@ -465,6 +468,7 @@ export default function AdminSetMenuPage() {
                 </div>
               </div>
 
+              {clash.box && <div className="mb-4">{clash.box}</div>}
               {formError && (
                 <p className="mb-4 rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{formError}</p>
               )}
