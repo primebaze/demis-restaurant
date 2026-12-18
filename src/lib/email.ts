@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { partyText } from "@/lib/enquiries";
 import { buildIcs, londonToUtc, type IcsEvent } from "@/lib/ics";
 import { prisma } from "@/lib/prisma";
 import { getAlertCc } from "@/lib/alert-cc";
@@ -992,7 +993,7 @@ export async function sendAdminNewEnquiry(e: {
     ${e.phone ? enqP(escapeHtml(e.phone), "color:#999; font-size:12px;") : ""}
     ${e.email ? enqP(escapeHtml(e.email), "color:#999; font-size:12px;") : ""}
     <p style="margin:20px 0 0; text-align:center; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#333; font-size:16px; font-weight:700;">${formatDate(e.date)}${e.timeText ? ` &middot; ${escapeHtml(e.timeText)}` : ""}</p>
-    ${enqP(`<b>${e.partySize} ${e.kind === "bulk" ? "people" : e.partySize === 1 ? "guest" : "guests"} &middot; ${enqBranch(e.branch)}</b>`)}
+    ${enqP(`<b>${partyText(e.kind, e.partySize)} &middot; ${enqBranch(e.branch)}</b>`)}
     ${e.note ? enqP(escapeHtml(e.note), "color:#555; font-size:14px; margin-top:16px;") : ""}
     ${enqButton}
   `;
@@ -1008,7 +1009,7 @@ export async function sendAdminEnquiryNudge(list: { kind: string; branch: string
       <tr>
         <td style="padding:10px 0; border-top:1px solid #eee; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:14px; color:#333;">
           <b>${escapeHtml(e.name)}</b>${e.phone ? ` &middot; ${escapeHtml(e.phone)}` : ""}<br/>
-          <span style="color:#666; font-size:13px;">${escapeHtml(ENQ_KIND[e.kind] || "Other")} &middot; ${formatDate(e.date)}${e.timeText ? `, ${escapeHtml(e.timeText)}` : ""} &middot; ${e.partySize} &middot; ${enqBranch(e.branch)}</span><br/>
+          <span style="color:#666; font-size:13px;">${escapeHtml(ENQ_KIND[e.kind] || "Other")} &middot; ${formatDate(e.date)}${e.timeText ? `, ${escapeHtml(e.timeText)}` : ""} &middot; ${partyText(e.kind, e.partySize)} &middot; ${enqBranch(e.branch)}</span><br/>
           <span style="color:#a15c00; font-size:12px;">${e.waitingDays <= 0 ? "Added today" : `Waiting ${e.waitingDays} day${e.waitingDays === 1 ? "" : "s"}`}</span>
         </td>
       </tr>`,

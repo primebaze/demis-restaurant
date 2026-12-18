@@ -16,6 +16,8 @@ export const ENQUIRY_KINDS = [
 export type EnquiryKind = (typeof ENQUIRY_KINDS)[number]["value"];
 export const ENQUIRY_KIND_VALUES = ENQUIRY_KINDS.map((k) => k.value) as readonly string[];
 export const kindLabel = (k: string) => ENQUIRY_KINDS.find((x) => x.value === k)?.label || "Other";
+/** "1 person", "20 people" for orders; "1 guest", "6 guests" otherwise. */
+export const partyText = (k: string, n: number) => (k === "bulk" ? `${n} ${n === 1 ? "person" : "people"}` : `${n} ${n === 1 ? "guest" : "guests"}`);
 
 
 export const ENQUIRY_VIA = [

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Mail, Phone, ShoppingBag, StickyNote, Users } from "lucide-react";
-import { BRANCH_NAMES, kindLabel, type EnquiryRow } from "@/lib/enquiries";
+import { BRANCH_NAMES, kindLabel, partyText, type EnquiryRow } from "@/lib/enquiries";
 import { kindPill } from "@/components/admin/enquiry-colours";
 import { londonToday } from "@/lib/london-time";
 import { PageHead, Tag, btn, statusLabel, statusTone } from "@/components/admin/ui";
@@ -315,7 +315,7 @@ export default function AdminDashboard() {
               <Link key={e.id} href={`/admin/enquiries?id=${e.id}`} className="flex items-center justify-between gap-3 border-t border-sand-200 py-3 hover:opacity-80">
                 <div className="min-w-0">
                   <div className="truncate text-[15px]">{e.name}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-light text-stone-500"><span className={kindPill(e.kind)}>{kindLabel(e.kind)}</span> {day} · {e.partySize} {e.kind === "bulk" ? "people" : "guests"} · {BRANCH_NAMES[e.branch] || e.branch}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-light text-stone-500"><span className={kindPill(e.kind)}>{kindLabel(e.kind)}</span> {day} · {partyText(e.kind, e.partySize)} · {BRANCH_NAMES[e.branch] || e.branch}</div>
                 </div>
                 <span className={`inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs ${waited >= 1 ? "bg-amber-100 text-amber-900" : "bg-sand-200 text-stone-700"}`}>{waited <= 0 ? "Added today" : `Waiting ${waited} day${waited === 1 ? "" : "s"}`}</span>
               </Link>

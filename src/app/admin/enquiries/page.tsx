@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, CalendarDays, Clock, MapPin, Mail, Phone, Plus, StickyNote, Users } from "lucide-react";
 import { Avatar, BottomSheet, DateField, Empty, GlassStats, OwnLayout, PageHead, Seg, Sheet, Tag, btn, field, fieldArea } from "@/components/admin/ui";
-import { BRANCH_NAMES, ENQUIRY_KINDS, ENQUIRY_VIA, kindLabel, viaLabel, type EnquiryRow } from "@/lib/enquiries";
+import { BRANCH_NAMES, ENQUIRY_KINDS, ENQUIRY_VIA, kindLabel, partyText, viaLabel, type EnquiryRow } from "@/lib/enquiries";
 import { kindColour, kindPill } from "@/components/admin/enquiry-colours";
 import { useClash } from "@/components/admin/useClash";
 import { londonToday } from "@/lib/london-time";
@@ -156,7 +156,7 @@ export default function EnquiriesPage() {
                           <span className={kindPill(e.kind)}>{kindLabel(e.kind)}</span>
                           <span>{dayLabel(e.date)}</span>
                           {e.timeText && <span>{e.timeText}</span>}
-                          <span>{e.partySize} {e.kind === "bulk" ? "people" : e.partySize === 1 ? "guest" : "guests"}</span>
+                          <span>{partyText(e.kind, e.partySize)}</span>
                           <span>{BRANCH_NAMES[e.branch] || e.branch}</span>
                         </div>
                         {last && (
